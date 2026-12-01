@@ -3,14 +3,20 @@ import '../../models/customer_model.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
 
+enum ScheduleDialogMode {
+  adminVerify,    // Tahap 2: Admin cek paket & approve -> kirim ke Leader
+  leaderSchedule, // Tahap 3: Leader atur jadwal & teknisi
+  adminPayment,   // Tahap 6: Admin proses pembayaran setelah instalasi selesai
+}
+
 class ScheduleDialog extends StatefulWidget {
   final CustomerModel customer;
-  final bool isAdminOnly;
+  final ScheduleDialogMode mode;
 
   const ScheduleDialog({
     super.key,
     required this.customer,
-    this.isAdminOnly = false,
+    this.mode = ScheduleDialogMode.leaderSchedule,
   });
 
   @override
@@ -43,7 +49,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
     'Transfer BCA',
     'QRIS (Gopay/OVO/Dana)',
     'QRIS BCA',
-    'Tunai di Kantor',
+    'Tunai via Teknisi / Kantor',
   ];
 
   final List<String> _technicians = [
@@ -87,10 +93,19 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
     super.dispose();
   }
 
+  String get _dialogTitle {
+    switch (widget.mode) {
+      case ScheduleDialogMode.adminVerify:
+        return 'Verifikasi & Approve Pendaftaran';
+      case ScheduleDialogMode.leaderSchedule:
+        return 'Penjadwalan Teknisi (Leader)';
+      case ScheduleDialogMode.adminPayment:
+        return 'Proses Pembayaran Pelanggan';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bool canAssignTechnician = _paymentStatus == PaymentStatus.sudahBayar;
-
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -112,8 +127,12 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                         color: AppConstants.primaryColor.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Icon(
-                        Icons.fact_check_outlined,
+                      child: Icon(
+                        widget.mode == ScheduleDialogMode.adminPayment
+                            ? Icons.payments_outlined
+                            : widget.mode == ScheduleDialogMode.leaderSchedule
+                                ? Icons.engineering_rounded
+                                : Icons.fact_check_outlined,
                         color: AppConstants.primaryColor,
                         size: 22,
                       ),
@@ -124,9 +143,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            widget.isAdminOnly
-                                ? 'ACC & Verifikasi Pendaftaran'
-                                : 'Penjadwalan Teknisi (Leader)',
+                            _dialogTitle,
                             style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
@@ -147,249 +164,119 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                 ),
                 const Divider(height: 20),
 
-                // BAGIAN 1: SORTIR PAKET INTERNET
-                _buildSectionTitle(
-                  '1. Sortir & Cek Paket Internet',
-                  Icons.wifi_tethering,
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade50,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.grey.shade300),
+                // ================= MODE 1: ADMIN VERIFY =================
+                if (widget.mode == ScheduleDialogMode.adminVerify) ...[
+                  _buildSectionTitle(
+                    'Verifikasi Data & Paket Internet',
+                    Icons.wifi_tethering,
                   ),
-                  child: Column(
-                    children: [
-                      DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: _selectedPackage,
-                        decoration: const InputDecoration(
-                          labelText: 'Paket Terpilih',
-                          contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          border: OutlineInputBorder(),
-                        ),
-                        items: _packagePrices.keys.map((pkg) {
-                          return DropdownMenuItem(
-                            value: pkg,
-                            child: Text(
-                              '$pkg - Rp ${_packagePrices[pkg]}',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() {
-                              _selectedPackage = val;
-                              _packagePrice = _packagePrices[val] ?? _packagePrice;
-                            });
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 4),
-                      CheckboxListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text(
-                          'Paket sudah sesuai coverage dan kebutuhan pelanggan',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                        ),
-                        value: _isPackageVerified,
-                        activeColor: AppConstants.primaryColor,
-                        onChanged: (val) {
-                          setState(() => _isPackageVerified = val ?? false);
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // BAGIAN 2: VERIFIKASI STATUS PEMBAYARAN
-                _buildSectionTitle(
-                  '2. Verifikasi Status Pembayaran',
-                  Icons.payments_outlined,
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: _paymentStatus == PaymentStatus.sudahBayar
-                        ? Colors.green.shade50
-                        : Colors.orange.shade50,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: _paymentStatus == PaymentStatus.sudahBayar
-                          ? Colors.green.shade300
-                          : Colors.orange.shade300,
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.grey.shade300),
                     ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: InkWell(
-                              onTap: () => setState(() => _paymentStatus = PaymentStatus.belumBayar),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: _paymentStatus == PaymentStatus.belumBayar
-                                      ? Colors.orange.shade700
-                                      : Colors.white,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: Colors.orange.shade700),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    'Belum Bayar',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
-                                      color: _paymentStatus == PaymentStatus.belumBayar
-                                          ? Colors.white
-                                          : Colors.orange.shade700,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: InkWell(
-                              onTap: () => setState(() => _paymentStatus = PaymentStatus.sudahBayar),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: _paymentStatus == PaymentStatus.sudahBayar
-                                      ? Colors.green.shade700
-                                      : Colors.white,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: Colors.green.shade700),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    'Sudah Bayar / Lunas',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
-                                      color: _paymentStatus == PaymentStatus.sudahBayar
-                                          ? Colors.white
-                                          : Colors.green.shade700,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-
-                      if (_paymentStatus == PaymentStatus.sudahBayar) ...[
-                        Row(
-                          children: [
-                            const Icon(Icons.check_circle, color: Colors.green, size: 15),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'Tagihan Rp $_packagePrice terkonfirmasi LUNAS.',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.green,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
+                    child: Column(
+                      children: [
                         DropdownButtonFormField<String>(
                           isExpanded: true,
-                          initialValue: _paymentMethod,
+                          initialValue: _selectedPackage,
                           decoration: const InputDecoration(
-                            labelText: 'Metode Pembayaran',
-                            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            labelText: 'Paket Terpilih',
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
                             border: OutlineInputBorder(),
                           ),
-                          items: _paymentMethods.map((m) {
+                          items: _packagePrices.keys.map((pkg) {
                             return DropdownMenuItem(
-                              value: m,
+                              value: pkg,
                               child: Text(
-                                m,
+                                '$pkg - Rp ${_packagePrices[pkg]}',
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(fontSize: 12),
                               ),
                             );
                           }).toList(),
                           onChanged: (val) {
-                            if (val != null) setState(() => _paymentMethod = val);
+                            if (val != null) {
+                              setState(() {
+                                _selectedPackage = val;
+                                _packagePrice =
+                                    _packagePrices[val] ?? _packagePrice;
+                              });
+                            }
                           },
                         ),
-                      ] else ...[
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(Icons.warning_amber_rounded, color: Colors.orange.shade800, size: 16),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'Tandai "Sudah Bayar / Lunas" agar data diteruskan ke Leader untuk penjadwalan teknisi.',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.orange.shade900,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
+                        const SizedBox(height: 6),
+                        CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'Pelanggan sudah dihubungi & data/paket sesuai',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
                             ),
-                          ],
+                          ),
+                          value: _isPackageVerified,
+                          activeColor: AppConstants.primaryColor,
+                          onChanged: (val) {
+                            setState(() => _isPackageVerified = val ?? false);
+                          },
                         ),
                       ],
-                    ],
+                    ),
                   ),
-                ),
+                ],
 
-                // BAGIAN 3: HANYA TAMPIL UNTUK LEADER (isAdminOnly == false)
-                if (!widget.isAdminOnly) ...[
-                  const SizedBox(height: 14),
+                // ================= MODE 2: LEADER SCHEDULE =================
+                if (widget.mode == ScheduleDialogMode.leaderSchedule) ...[
                   _buildSectionTitle(
-                    '3. Jadwal & Beritahu Teknisi Lapangan',
+                    'Atur Jadwal & Tim Teknisi Lapangan',
                     Icons.engineering,
                   ),
                   const SizedBox(height: 6),
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: canAssignTechnician ? Colors.blue.shade50 : Colors.grey.shade100,
+                      color: Colors.blue.shade50,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: canAssignTechnician ? Colors.blue.shade200 : Colors.grey.shade300,
-                      ),
+                      border: Border.all(color: Colors.blue.shade200),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Tanggal Pemasangan:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                        const Text(
+                          'Tanggal Pemasangan:',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                         const SizedBox(height: 4),
                         InkWell(
-                          onTap: canAssignTechnician
-                              ? () async {
-                                  final picked = await showDatePicker(
-                                    context: context,
-                                    initialDate: _selectedDate,
-                                    firstDate: DateTime.now(),
-                                    lastDate: DateTime.now().add(const Duration(days: 30)),
-                                  );
-                                  if (picked != null) setState(() => _selectedDate = picked);
-                                }
-                              : null,
+                          onTap: () async {
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: _selectedDate,
+                              firstDate: DateTime.now(),
+                              lastDate: DateTime.now().add(
+                                const Duration(days: 30),
+                              ),
+                            );
+                            if (picked != null) {
+                              setState(() => _selectedDate = picked);
+                            }
+                          },
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
                             decoration: BoxDecoration(
                               color: Colors.white,
                               borderRadius: BorderRadius.circular(6),
@@ -400,16 +287,16 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                               children: [
                                 Text(
                                   '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
-                                    color: canAssignTechnician ? Colors.black87 : Colors.grey,
+                                    color: Colors.black87,
                                   ),
                                 ),
-                                Icon(
+                                const Icon(
                                   Icons.calendar_month,
                                   size: 16,
-                                  color: canAssignTechnician ? Colors.blue : Colors.grey,
+                                  color: Colors.blue,
                                 ),
                               ],
                             ),
@@ -417,57 +304,87 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                         ),
                         const SizedBox(height: 8),
 
-                        const Text('Jam Pemasangan (Manual):', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                        const Text(
+                          'Jam Pemasangan (Manual):',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                         const SizedBox(height: 4),
                         TextField(
                           controller: _slotController,
-                          enabled: canAssignTechnician,
                           style: const TextStyle(fontSize: 12),
                           decoration: InputDecoration(
                             filled: true,
-                            fillColor: canAssignTechnician ? Colors.white : Colors.grey.shade200,
+                            fillColor: Colors.white,
                             hintText: 'Contoh: 09.00 - 12.00 atau 14.30 WIB',
-                            hintStyle: TextStyle(fontSize: 11, color: Colors.grey.shade400),
-                            prefixIcon: Icon(
+                            hintStyle: TextStyle(
+                              fontSize: 11,
+                              color: Colors.grey.shade400,
+                            ),
+                            prefixIcon: const Icon(
                               Icons.access_time_rounded,
                               size: 16,
-                              color: canAssignTechnician ? Colors.blue : Colors.grey,
+                              color: Colors.blue,
                             ),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
                             border: const OutlineInputBorder(),
                           ),
                         ),
                         const SizedBox(height: 8),
 
-                        const Text('Tugaskan ke Tim Teknisi:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                        const Text(
+                          'Tugaskan ke Tim Teknisi:',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                         const SizedBox(height: 4),
                         DropdownButtonFormField<String>(
                           isExpanded: true,
                           initialValue: _selectedTechnician,
                           decoration: const InputDecoration(
-                            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            filled: true,
+                            fillColor: Colors.white,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
                             border: OutlineInputBorder(),
                           ),
                           items: _technicians.map((t) {
                             return DropdownMenuItem(
                               value: t,
-                              child: Text(t, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                              child: Text(
+                                t,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12),
+                              ),
                             );
                           }).toList(),
-                          onChanged: canAssignTechnician
-                              ? (val) => setState(() => _selectedTechnician = val!)
-                              : null,
+                          onChanged: (val) =>
+                              setState(() => _selectedTechnician = val!),
                         ),
                         const SizedBox(height: 8),
 
                         TextField(
                           controller: _notesController,
                           maxLines: 2,
-                          enabled: canAssignTechnician,
                           style: const TextStyle(fontSize: 11),
                           decoration: InputDecoration(
-                            hintText: 'Catatan untuk teknisi (misal: kabel lewat plafon)...',
-                            hintStyle: TextStyle(fontSize: 11, color: Colors.grey.shade400),
+                            filled: true,
+                            fillColor: Colors.white,
+                            hintText:
+                                'Catatan untuk teknisi (misal: kabel lewat plafon)...',
+                            hintStyle: TextStyle(
+                              fontSize: 11,
+                              color: Colors.grey.shade400,
+                            ),
                             contentPadding: const EdgeInsets.all(8),
                             border: const OutlineInputBorder(),
                           ),
@@ -477,163 +394,378 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                   ),
                 ],
 
+                // ================= MODE 3: ADMIN PAYMENT =================
+                if (widget.mode == ScheduleDialogMode.adminPayment) ...[
+                  _buildSectionTitle(
+                    'Konfirmasi Status Pembayaran',
+                    Icons.payments_outlined,
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: _paymentStatus == PaymentStatus.sudahBayar
+                          ? Colors.green.shade50
+                          : Colors.orange.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: _paymentStatus == PaymentStatus.sudahBayar
+                            ? Colors.green.shade300
+                            : Colors.orange.shade300,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Tagihan Paket: $_selectedPackage (Rp $_packagePrice)',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: InkWell(
+                                onTap: () => setState(
+                                  () =>
+                                      _paymentStatus = PaymentStatus.belumBayar,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        _paymentStatus ==
+                                            PaymentStatus.belumBayar
+                                        ? Colors.orange.shade700
+                                        : Colors.white,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: Colors.orange.shade700,
+                                    ),
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      'Belum Bayar',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                        color:
+                                            _paymentStatus ==
+                                                PaymentStatus.belumBayar
+                                            ? Colors.white
+                                            : Colors.orange.shade700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: InkWell(
+                                onTap: () => setState(
+                                  () =>
+                                      _paymentStatus = PaymentStatus.sudahBayar,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        _paymentStatus ==
+                                            PaymentStatus.sudahBayar
+                                        ? Colors.green.shade700
+                                        : Colors.white,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: Colors.green.shade700,
+                                    ),
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      'Sudah Bayar / Lunas',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                        color:
+                                            _paymentStatus ==
+                                                PaymentStatus.sudahBayar
+                                            ? Colors.white
+                                            : Colors.green.shade700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_paymentStatus == PaymentStatus.sudahBayar) ...[
+                          const SizedBox(height: 10),
+                          DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: _paymentMethod,
+                            decoration: const InputDecoration(
+                              filled: true,
+                              fillColor: Colors.white,
+                              labelText: 'Metode Pembayaran',
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              border: OutlineInputBorder(),
+                            ),
+                            items: _paymentMethods.map((m) {
+                              return DropdownMenuItem(
+                                value: m,
+                                child: Text(
+                                  m,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              );
+                            }).toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() => _paymentMethod = val);
+                              }
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+
                 const SizedBox(height: 16),
 
                 // Tombol Aksi
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 8,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     TextButton(
-                      onPressed: _isSubmitting ? null : () => Navigator.pop(context),
-                      child: const Text('Tutup', style: TextStyle(color: Colors.grey)),
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => Navigator.pop(context),
+                      child: const Text(
+                        'Tutup',
+                        style: TextStyle(color: Colors.grey),
+                      ),
                     ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        if (widget.isAdminOnly)
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppConstants.primaryColor,
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            ),
-                            icon: _isSubmitting
-                                ? const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                  )
-                                : const Icon(Icons.check_circle_rounded, size: 14),
-                            label: Text(
-                              _isSubmitting
-                                  ? 'Menyimpan...'
-                                  : (_paymentStatus == PaymentStatus.sudahBayar
-                                      ? 'ACC & Kirim ke Leader'
-                                      : 'Simpan Status'),
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                            ),
-                            onPressed: _isSubmitting
-                                ? null
-                                : () async {
-                                    setState(() => _isSubmitting = true);
-                                    await CustomerRepository().verifyPackageAndPayment(
+                    if (widget.mode == ScheduleDialogMode.adminVerify)
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _isPackageVerified
+                              ? AppConstants.primaryColor
+                              : Colors.grey,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        icon: _isSubmitting
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.check_circle_rounded, size: 15),
+                        label: Text(
+                          _isSubmitting
+                              ? 'Menyimpan...'
+                              : 'Approve & Kirim ke Leader',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        onPressed: _isSubmitting
+                            ? null
+                            : () async {
+                                if (!_isPackageVerified) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Centang verifikasi bahwa pelanggan sudah dihubungi terlebih dahulu.',
+                                      ),
+                                      backgroundColor: Colors.orange,
+                                    ),
+                                  );
+                                  return;
+                                }
+                                setState(() => _isSubmitting = true);
+                                final ok = await CustomerRepository()
+                                    .verifyPackageAndPayment(
                                       customerId: widget.customer.id,
-                                      isPackageVerified: _isPackageVerified,
+                                      isPackageVerified: true,
+                                      paymentStatus:
+                                          widget.customer.paymentStatus,
+                                      updatedPackage: _selectedPackage,
+                                      updatedPrice: _packagePrice,
+                                    );
+                                if (!mounted) return;
+                                setState(() => _isSubmitting = false);
+                                if (ok) {
+                                  Navigator.pop(context);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Approved! Data diteruskan ke Leader untuk penjadwalan.',
+                                      ),
+                                      backgroundColor: Colors.green,
+                                    ),
+                                  );
+                                }
+                              },
+                      )
+                    else if (widget.mode == ScheduleDialogMode.leaderSchedule)
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppConstants.primaryColor,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        icon: _isSubmitting
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.send_rounded, size: 15),
+                        label: Text(
+                          _isSubmitting ? 'Mengirim...' : 'Jadwalkan & Kirim',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        onPressed: _isSubmitting
+                            ? null
+                            : () async {
+                                final manualSlot = _slotController.text.trim();
+                                if (manualSlot.isEmpty) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Mohon isi jam pemasangan terlebih dahulu.',
+                                      ),
+                                      backgroundColor: Colors.orange,
+                                    ),
+                                  );
+                                  return;
+                                }
+                                setState(() => _isSubmitting = true);
+                                final ok = await CustomerRepository()
+                                    .scheduleAndAssignTechnician(
+                                      customerId: widget.customer.id,
+                                      scheduledDate: _selectedDate,
+                                      scheduledTimeSlot: manualSlot,
+                                      assignedTechnician: _selectedTechnician,
+                                      adminNotes:
+                                          _notesController.text.trim().isEmpty
+                                          ? null
+                                          : _notesController.text.trim(),
+                                    );
+                                if (!mounted) return;
+                                setState(() => _isSubmitting = false);
+                                if (ok) {
+                                  Navigator.pop(context);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Jadwal terkirim ke $_selectedTechnician dan Web Pelanggan.',
+                                      ),
+                                      backgroundColor: Colors.green,
+                                    ),
+                                  );
+                                } else {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Gagal mengirim jadwal. Coba lagi.',
+                                      ),
+                                      backgroundColor: Colors.redAccent,
+                                    ),
+                                  );
+                                }
+                              },
+                      )
+                    else
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF15803D),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        icon: _isSubmitting
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.save_rounded, size: 15),
+                        label: Text(
+                          _isSubmitting ? 'Menyimpan...' : 'Simpan Pembayaran',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        onPressed: _isSubmitting
+                            ? null
+                            : () async {
+                                setState(() => _isSubmitting = true);
+                                final ok = await CustomerRepository()
+                                    .verifyPackageAndPayment(
+                                      customerId: widget.customer.id,
+                                      isPackageVerified: true,
                                       paymentStatus: _paymentStatus,
                                       updatedPackage: _selectedPackage,
                                       updatedPrice: _packagePrice,
-                                      paymentMethod: _paymentStatus == PaymentStatus.sudahBayar
+                                      paymentMethod:
+                                          _paymentStatus ==
+                                              PaymentStatus.sudahBayar
                                           ? _paymentMethod
                                           : null,
                                     );
-                                    if (!mounted) return;
-                                    setState(() => _isSubmitting = false);
-                                    Navigator.pop(context);
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          _paymentStatus == PaymentStatus.sudahBayar
-                                              ? 'ACC berhasil! Data diteruskan ke Leader untuk penjadwalan.'
-                                              : 'Status pendaftaran berhasil diperbarui.',
-                                        ),
-                                        backgroundColor: _paymentStatus == PaymentStatus.sudahBayar
-                                            ? Colors.green
-                                            : Colors.blueGrey,
+                                if (!mounted) return;
+                                setState(() => _isSubmitting = false);
+                                if (ok) {
+                                  Navigator.pop(context);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        _paymentStatus ==
+                                                PaymentStatus.sudahBayar
+                                            ? 'Pembayaran ${widget.customer.fullName} ditandai LUNAS.'
+                                            : 'Status pembayaran diperbarui.',
                                       ),
-                                    );
-                                  },
-                          )
-                        else
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: canAssignTechnician ? AppConstants.primaryColor : Colors.grey,
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            ),
-                            icon: _isSubmitting
-                                ? const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                  )
-                                : const Icon(Icons.send_rounded, size: 14),
-                            label: Text(
-                              _isSubmitting ? 'Mengirim...' : 'Jadwalkan & Kirim',
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                            ),
-                            onPressed: _isSubmitting
-                                ? null
-                                : (canAssignTechnician
-                                    ? () async {
-                                        final manualSlot = _slotController.text.trim();
-                                        if (manualSlot.isEmpty) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            const SnackBar(
-                                              content: Text('Mohon isi jam pemasangan terlebih dahulu.'),
-                                              backgroundColor: Colors.orange,
-                                            ),
-                                          );
-                                          return;
-                                        }
-
-                                        setState(() => _isSubmitting = true);
-
-                                        final success = await CustomerRepository().scheduleAndAssignTechnician(
-                                          customerId: widget.customer.id,
-                                          scheduledDate: _selectedDate,
-                                          scheduledTimeSlot: manualSlot,
-                                          assignedTechnician: _selectedTechnician,
-                                          paymentStatus: _paymentStatus,
-                                          paymentMethod: _paymentMethod,
-                                          selectedPackage: _selectedPackage,
-                                          packagePrice: _packagePrice,
-                                          isPackageVerified: _isPackageVerified,
-                                          adminNotes: _notesController.text.trim().isEmpty
-                                              ? null
-                                              : _notesController.text.trim(),
-                                        );
-
-                                        if (!mounted) return;
-                                        setState(() => _isSubmitting = false);
-
-                                        if (success) {
-                                          Navigator.pop(context);
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                'Jadwal berhasil dikirim ke $_selectedTechnician dan Web Pelanggan.',
-                                              ),
-                                              backgroundColor: Colors.green,
-                                            ),
-                                          );
-                                        } else {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            const SnackBar(
-                                              content: Text('Gagal mengirim jadwal ke server. Coba lagi.'),
-                                              backgroundColor: Colors.redAccent,
-                                            ),
-                                          );
-                                        }
-                                      }
-                                    : () {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              'Gagal: Status pembayaran harus "Sudah Bayar" terlebih dahulu.',
-                                            ),
-                                            backgroundColor: Colors.redAccent,
-                                          ),
-                                        );
-                                      }),
-                          ),
-                      ],
-                    ),
+                                      backgroundColor: Colors.green,
+                                    ),
+                                  );
+                                }
+                              },
+                      ),
                   ],
                 ),
               ],
@@ -651,7 +783,11 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
         const SizedBox(width: 6),
         Text(
           title,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 12,
+            color: Colors.black87,
+          ),
         ),
       ],
     );

@@ -16,7 +16,6 @@ class CustomerRepository extends ChangeNotifier {
 
   // ==================== FETCH DATA DARI API ====================
 
-  /// Load semua data customer dari backend (Admin)
   Future<void> fetchAllCustomers() async {
     try {
       final remoteCustomers = await ApiService.fetchAllCustomers();
@@ -30,7 +29,6 @@ class CustomerRepository extends ChangeNotifier {
     }
   }
 
-  /// Load jobs untuk teknisi tertentu (dengan fallback ke fetchAllCustomers)
   Future<void> fetchJobsForTechnician(String technicianName) async {
     try {
       final jobs = await ApiService.fetchJobsForTechnician(technicianName);
@@ -40,23 +38,17 @@ class CustomerRepository extends ChangeNotifier {
           ..addAll(jobs);
         notifyListeners();
         debugPrint(
-          '[CustomerRepository] Loaded ${jobs.length} jobs for$technicianName',
+          '[CustomerRepository] Loaded ${jobs.length} jobs for $technicianName',
         );
       } else {
-        debugPrint(
-          '[CustomerRepository] Endpoint teknisi kosong, fallback ke fetchAllCustomers()',
-        );
         await fetchAllCustomers();
       }
     } catch (e) {
-      debugPrint(
-        '[CustomerRepository] Gagal fetch jobs: $e, fallback ke fetchAllCustomers()',
-      );
+      debugPrint('[CustomerRepository] Gagal fetch jobs: $e');
       await fetchAllCustomers();
     }
   }
 
-  /// Auto-refresh polling (pengganti real-time stream Firebase)
   void startAutoRefresh({String? technicianName}) {
     _refreshTimer?.cancel();
     _refreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
@@ -110,7 +102,7 @@ class CustomerRepository extends ChangeNotifier {
 
   // ==================== WORKFLOW METHODS (PANGGIL API) ====================
 
-  /// Admin: Verifikasi pembayaran & sortir paket
+  /// Admin: Approve pendaftaran awal ATAU update status pembayaran di tahap akhir
   Future<bool> verifyPackageAndPayment({
     required String customerId,
     required bool isPackageVerified,
@@ -134,42 +126,14 @@ class CustomerRepository extends ChangeNotifier {
     return success;
   }
 
-  /// Admin: Verifikasi pembayaran + Jadwalkan (untuk Teknisi & Web Pelanggan)
+  /// Leader: Jadwalkan & assign teknisi (tanpa perlu menunggu lunas)
   Future<bool> scheduleAndAssignTechnician({
     required String customerId,
     required DateTime scheduledDate,
     required String scheduledTimeSlot,
     required String assignedTechnician,
-    PaymentStatus? paymentStatus,
-    String? paymentMethod,
-    String? selectedPackage,
-    int? packagePrice,
-    bool isPackageVerified = true,
     String? adminNotes,
   }) async {
-    // Cek syarat: harus sudah bayar
-    PaymentStatus effectivePaymentStatus =
-        paymentStatus ?? PaymentStatus.belumBayar;
-    final idx = _customers.indexWhere((c) => c.id == customerId);
-    if (idx != -1 && paymentStatus == null) {
-      effectivePaymentStatus = _customers[idx].paymentStatus;
-    }
-
-    if (effectivePaymentStatus != PaymentStatus.sudahBayar) {
-      return false;
-    }
-
-    // 1. Pastikan status pembayaran & paket tersimpan dulu di backend
-    await ApiService.verifyPayment(
-      customerId: customerId,
-      paymentStatus: effectivePaymentStatus.name,
-      isPackageVerified: isPackageVerified,
-      paymentMethod: paymentMethod,
-      updatedPackage: selectedPackage,
-      updatedPrice: packagePrice,
-    );
-
-    // 2. Kirim jadwal ke backend (dibaca oleh Teknisi & Web Pelanggan)
     final formattedDate =
         '${scheduledDate.year}-${scheduledDate.month.toString().padLeft(2, '0')}-${scheduledDate.day.toString().padLeft(2, '0')}';
 
@@ -196,7 +160,7 @@ class CustomerRepository extends ChangeNotifier {
     return success;
   }
 
-  /// Teknisi: Submit laporan ke admin
+  /// Teknisi: Submit laporan ke Leader
   Future<bool> submitTechnicianReport({
     required String customerId,
     required String modemSerialNumber,
@@ -222,7 +186,7 @@ class CustomerRepository extends ChangeNotifier {
     return success;
   }
 
-  /// Admin: Approve laporan teknisi
+  /// Leader: Approve laporan teknisi (sesuai SOP -> status Selesai)
   Future<bool> approveInstallationReport(
     String customerId, {
     String? adminFeedback,
@@ -238,7 +202,7 @@ class CustomerRepository extends ChangeNotifier {
     return success;
   }
 
-  /// Admin: Minta revisi laporan
+  /// Leader: Minta revisi laporan teknisi
   Future<bool> requestRevisionForReport(
     String customerId, {
     required String revisionReason,
@@ -252,24 +216,6 @@ class CustomerRepository extends ChangeNotifier {
       await fetchAllCustomers();
     }
     return success;
-  }
-
-  /// Backward-compatible wrapper
-  bool completeInstallation({
-    required String customerId,
-    required String modemSerialNumber,
-    required String odpPortUsed,
-    required double opticalAttenuationDbm,
-    String? installationPhotoUrl,
-  }) {
-    submitTechnicianReport(
-      customerId: customerId,
-      modemSerialNumber: modemSerialNumber,
-      odpPortUsed: odpPortUsed,
-      opticalAttenuationDbm: opticalAttenuationDbm,
-      installationPhotoUrl: installationPhotoUrl,
-    );
-    return true;
   }
 
   @override

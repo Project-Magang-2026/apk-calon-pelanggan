@@ -1,8 +1,8 @@
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../models/customer_model.dart';
 import '../../services/customer_repository.dart';
+import '../../utils/constants.dart';
 
 class ReportVerificationDialog extends StatefulWidget {
   final CustomerModel customer;
@@ -10,14 +10,12 @@ class ReportVerificationDialog extends StatefulWidget {
   const ReportVerificationDialog({super.key, required this.customer});
 
   @override
-  State<ReportVerificationDialog> createState() => _ReportVerificationDialogState();
+  State<ReportVerificationDialog> createState() =>
+      _ReportVerificationDialogState();
 }
 
 class _ReportVerificationDialogState extends State<ReportVerificationDialog> {
-  final TextEditingController _feedbackController = TextEditingController(
-    text: 'Pemasangan valid & redaman memenuhi standar kualitas PT Mitra Media Data.',
-  );
-  final CustomerRepository _repository = CustomerRepository();
+  final TextEditingController _feedbackController = TextEditingController();
   bool _isSubmitting = false;
 
   @override
@@ -26,469 +24,368 @@ class _ReportVerificationDialogState extends State<ReportVerificationDialog> {
     super.dispose();
   }
 
-  Color _getAttenuationColor(double? dbm) {
-    if (dbm == null) return Colors.grey;
-    if (dbm >= -22.5 && dbm <= -15.0) return const Color(0xFF16A34A); // Green
-    if (dbm >= -25.0 && dbm < -22.5) return const Color(0xFFD97706); // Orange
-    return const Color(0xFFDC2626); // Red
-  }
-
-  String _getAttenuationNote(double? dbm) {
-    if (dbm == null) return 'Belum ada data redaman';
-    if (dbm >= -22.5 && dbm <= -15.0) {
-      return 'Sangat Baik (Sesuai Standar FTTH PT Mitra Media Data)';
-    }
-    if (dbm >= -25.0 && dbm < -22.5) {
-      return 'Batas Toleransi (Sinyal Cukup)';
-    }
-    return 'Redaman Terlalu Tinggi / Buruk (Maksimal -25.0 dBm)';
-  }
-
-  void _showImagePreview(BuildContext context, String path) {
-    showDialog(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.all(12),
-        child: Stack(
-          alignment: Alignment.topRight,
+  Widget _buildPhotoPreview(String? photoPath) {
+    if (photoPath == null || photoPath.trim().isEmpty) {
+      return Container(
+        height: 120,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.grey.shade300),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: _buildPhotoWidget(path, height: 420, fit: BoxFit.contain),
+            Icon(
+              Icons.image_not_supported_outlined,
+              color: Colors.grey.shade400,
+              size: 32,
             ),
-            IconButton(
-              style: IconButton.styleFrom(backgroundColor: Colors.black54),
-              icon: const Icon(Icons.close_rounded, color: Colors.white),
-              onPressed: () => Navigator.pop(ctx),
+            const SizedBox(height: 6),
+            Text(
+              'Tidak ada foto bukti terlampir',
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
             ),
           ],
         ),
-      ),
+      );
+    }
+
+    final isNetwork =
+        photoPath.startsWith('http://') || photoPath.startsWith('https://');
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: isNetwork
+          ? Image.network(
+              photoPath,
+              height: 170,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => _photoErrorBox(),
+            )
+          : Image.file(
+              File(photoPath),
+              height: 170,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => _photoErrorBox(),
+            ),
     );
   }
 
-  Widget _buildPhotoWidget(String path, {double height = 150, BoxFit fit = BoxFit.cover}) {
-    if (path.startsWith('http://') || path.startsWith('https://')) {
-      return Image.network(
-        path,
-        height: height,
-        width: double.infinity,
-        fit: fit,
-        errorBuilder: (context, error, stackTrace) => _buildPhotoPlaceholder('Gagal memuat gambar online'),
-      );
-    } else {
-      if (kIsWeb) {
-        return Image.network(
-          path,
-          height: height,
-          width: double.infinity,
-          fit: fit,
-          errorBuilder: (context, error, stackTrace) => _buildPhotoPlaceholder('Foto tidak tersedia di web'),
-        );
-      } else {
-        return Image.file(
-          File(path),
-          height: height,
-          width: double.infinity,
-          fit: fit,
-          errorBuilder: (context, error, stackTrace) => _buildPhotoPlaceholder('File foto lokal tidak ditemukan'),
-        );
-      }
-    }
-  }
-
-  Widget _buildPhotoPlaceholder(String msg) {
+  Widget _photoErrorBox() {
     return Container(
       height: 120,
       width: double.infinity,
       color: Colors.grey.shade100,
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.broken_image_rounded, color: Colors.grey.shade400, size: 36),
-            const SizedBox(height: 6),
-            Text(msg, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-          ],
-        ),
+      alignment: Alignment.center,
+      child: Text(
+        'Foto tidak dapat dimuat pada perangkat ini',
+        style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
       ),
     );
   }
 
-  void _handleApprove() {
+  Future<void> _handleApprove() async {
     setState(() => _isSubmitting = true);
-    _repository.approveInstallationReport(
+    final feedback = _feedbackController.text.trim().isEmpty
+        ? 'Laporan disetujui oleh Leader (sesuai SOP).'
+        : _feedbackController.text.trim();
+
+    final ok = await CustomerRepository().approveInstallationReport(
       widget.customer.id,
-      adminFeedback: _feedbackController.text.trim().isEmpty
-          ? 'Laporan disetujui oleh Admin Dispatcher.'
-          : _feedbackController.text.trim(),
+      adminFeedback: feedback,
     );
-    Navigator.pop(context);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.check_circle_rounded, color: Colors.white),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Laporan ${widget.customer.fullName} disetujui! Status menjadi Selesai & layanan aktif.',
-              ),
-            ),
-          ],
+
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+
+    if (ok) {
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Instalasi ${widget.customer.fullName} disetujui sesuai SOP! Diteruskan ke Admin untuk proses pembayaran.',
+          ),
+          backgroundColor: Colors.green,
         ),
-        backgroundColor: const Color(0xFF2EA043),
-      ),
-    );
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal menyetujui laporan. Coba lagi.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
-  void _handleRequestRevision() {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        final reasonController = TextEditingController();
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Row(
-            children: [
-              Icon(Icons.edit_note_rounded, color: Color(0xFFDC2626)),
-              SizedBox(width: 8),
-              Text('Minta Revisi Teknisi', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-            ],
+  Future<void> _handleRequestRevision() async {
+    final reason = _feedbackController.text.trim();
+    if (reason.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Mohon isi catatan alasan revisi untuk teknisi terlebih dahulu.',
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Tuliskan instruksi perbaikan untuk tim teknisi di lapangan:',
-                style: TextStyle(fontSize: 12, color: Colors.black87),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: reasonController,
-                maxLines: 3,
-                style: const TextStyle(fontSize: 12),
-                decoration: InputDecoration(
-                  hintText: 'Contoh: Redaman -26 dBm terlalu tinggi, mohon splicing ulang atau cek bending kabel.',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  contentPadding: const EdgeInsets.all(10),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Batal'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFDC2626),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-              onPressed: () {
-                final reason = reasonController.text.trim().isEmpty
-                    ? 'Mohon periksa kembali kerapian instalasi dan redaman optik.'
-                    : reasonController.text.trim();
-                Navigator.pop(ctx); // Tutup dialog input alasan
-                Navigator.pop(context); // Tutup dialog verifikasi
-                _repository.requestRevisionForReport(widget.customer.id, revisionReason: reason);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Laporan dikembalikan ke Teknisi (${widget.customer.assignedTechnician}) untuk perbaikan.'),
-                    backgroundColor: const Color(0xFFDC2626),
-                  ),
-                );
-              },
-              child: const Text('Kirim Revisi'),
-            ),
-          ],
-        );
-      },
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
+    final ok = await CustomerRepository().requestRevisionForReport(
+      widget.customer.id,
+      revisionReason: reason,
     );
+
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+
+    if (ok) {
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Permintaan revisi dikirim kembali ke ${widget.customer.assignedTechnician ?? "Teknisi"}.',
+          ),
+          backgroundColor: Colors.orange.shade800,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal mengirim permintaan revisi. Coba lagi.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final customer = widget.customer;
-    final double? attenuation = customer.opticalAttenuationDbm;
-    final Color attColor = _getAttenuationColor(attenuation);
+    final c = widget.customer;
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
-        child: SingleChildScrollView(
+        child: Padding(
           padding: const EdgeInsets.all(18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header Dialog
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFD97706).withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(Icons.fact_check_rounded, color: Color(0xFFD97706), size: 22),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Verifikasi Laporan Pemasangan',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-                        ),
-                        Text(
-                          '${customer.fullName} • ${customer.registrationCode}',
-                          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-              const Divider(height: 20),
-
-              // Info Teknisi & Waktu Submit Laporan
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.engineering_rounded, size: 16, color: Color(0xFF0077B6)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Pelaksana: ${customer.assignedTechnician ?? "Tim Teknisi"}',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0077B6)),
-                          ),
-                          Text(
-                            customer.reportSubmittedAt != null
-                                ? 'Dikirim: ${customer.reportSubmittedAt!.hour.toString().padLeft(2, '0')}:${customer.reportSubmittedAt!.minute.toString().padLeft(2, '0')} WIB'
-                                : 'Baru saja',
-                            style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // 1. Data Hasil Ukur Redaman (OPM)
-              const Text(
-                '1. Hasil Pengukuran Redaman (OPM)',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: attColor.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: attColor.withValues(alpha: 0.3)),
-                ),
-                child: Row(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: attColor,
+                        color: const Color(0xFFFEF3C7),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: Text(
-                        '${attenuation != null ? attenuation.toStringAsFixed(1) : "-"} dBm',
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                      child: const Icon(
+                        Icons.fact_check_rounded,
+                        color: Color(0xFFB45309),
+                        size: 22,
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            _getAttenuationNote(attenuation),
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: attColor),
-                          ),
-                          const SizedBox(height: 2),
                           const Text(
-                            'Standar PT Mitra Media Data: -15.0 s/d -22.5 dBm',
-                            style: TextStyle(fontSize: 10, color: Colors.black54),
+                            'Verifikasi SOP Instalasi (Leader)',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            '${c.fullName} • ${c.registrationCode}',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.grey.shade600,
+                              fontSize: 11,
+                            ),
                           ),
                         ],
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 14),
+                const Divider(height: 20),
 
-              // 2. Data Teknis (SN Modem & Port ODP)
-              const Text(
-                '2. Data Perangkat Terpasang',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(8),
+                // Detail Teknis dari Teknisi
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _infoRow('Tim Teknisi', c.assignedTechnician ?? '-'),
+                      const SizedBox(height: 6),
+                      _infoRow('SN Modem / ONT', c.modemSerialNumber ?? '-'),
+                      const SizedBox(height: 6),
+                      _infoRow('Port ODP', c.odpPortUsed ?? '-'),
+                      const SizedBox(height: 6),
+                      _infoRow(
+                        'Redaman OPM',
+                        c.opticalAttenuationDbm != null
+                            ? '${c.opticalAttenuationDbm} dBm'
+                            : '-',
+                        valueColor: const Color(0xFF15803D),
+                      ),
+                    ],
+                  ),
                 ),
-                child: Row(
+                const SizedBox(height: 14),
+
+                // Foto Bukti Instalasi
+                const Text(
+                  'Foto Bukti Pemasangan:',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                _buildPhotoPreview(c.installationPhotoUrl),
+                const SizedBox(height: 14),
+
+                // Catatan Leader
+                const Text(
+                  'Catatan Leader (Feedback & Arsip)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _feedbackController,
+                  maxLines: 3,
+                  style: const TextStyle(fontSize: 12),
+                  decoration: InputDecoration(
+                    hintText:
+                        'Wajib diisi jika meminta revisi (misal: rapikan kabel/foto redaman buram)...',
+                    hintStyle: TextStyle(
+                      fontSize: 11,
+                      color: Colors.grey.shade400,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    contentPadding: const EdgeInsets.all(10),
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Tombol Aksi
+                Row(
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Serial Number (SN) Modem', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                          const SizedBox(height: 2),
-                          Text(
-                            customer.modemSerialNumber ?? '-',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
-                          ),
-                        ],
+                    TextButton(
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => Navigator.pop(context),
+                      child: const Text(
+                        'Tutup',
+                        style: TextStyle(color: Colors.grey),
                       ),
                     ),
-                    Container(width: 1, height: 28, color: Colors.grey.shade300),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Port ODP Terhubung', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                          const SizedBox(height: 2),
-                          Text(
-                            customer.odpPortUsed ?? '-',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0077B6)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // 3. Foto Bukti Pemasangan
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    '3. Foto Bukti Pemasangan & OPM',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
-                  if (customer.installationPhotoUrl != null)
-                    InkWell(
-                      onTap: () => _showImagePreview(context, customer.installationPhotoUrl!),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.fullscreen_rounded, size: 14, color: Color(0xFF0077B6)),
-                          SizedBox(width: 2),
-                          Text('Perbesar', style: TextStyle(fontSize: 11, color: Color(0xFF0077B6), fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              if (customer.installationPhotoUrl != null)
-                GestureDetector(
-                  onTap: () => _showImagePreview(context, customer.installationPhotoUrl!),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: _buildPhotoWidget(customer.installationPhotoUrl!),
-                  ),
-                )
-              else
-                _buildPhotoPlaceholder('Teknisi belum mengunggah foto.'),
-              const SizedBox(height: 14),
-
-              // 4. Catatan Admin / Catatan Approval
-              const Text(
-                'Catatan Admin (Feedback Pelanggan & Arsip)',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _feedbackController,
-                maxLines: 2,
-                style: const TextStyle(fontSize: 11),
-                decoration: InputDecoration(
-                  contentPadding: const EdgeInsets.all(10),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  hintText: 'Tuliskan catatan verifikasi atau catatan approval...',
-                ),
-              ),
-              const SizedBox(height: 18),
-
-              // Tombol Keputusan Admin (Tolak / Minta Revisi VS Setujui & Selesaikan)
-              Row(
-                children: [
-                  // Tombol Minta Revisi
-                  Expanded(
-                    flex: 1,
-                    child: OutlinedButton.icon(
+                    const Spacer(),
+                    OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFFDC2626),
                         side: const BorderSide(color: Color(0xFFFCA5A5)),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                       ),
                       icon: const Icon(Icons.replay_rounded, size: 15),
-                      label: const Text('Minta Revisi', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      label: const Text(
+                        'Minta Revisi',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                       onPressed: _isSubmitting ? null : _handleRequestRevision,
                     ),
-                  ),
-                  const SizedBox(width: 10),
-
-                  // Tombol Setujui & Selesaikan
-                  Expanded(
-                    flex: 2,
-                    child: ElevatedButton.icon(
+                    const SizedBox(width: 8),
+                    ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF2EA043),
+                        backgroundColor: AppConstants.primaryColor,
                         foregroundColor: Colors.white,
-                        elevation: 1,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                       ),
-                      icon: const Icon(Icons.check_circle_rounded, size: 16),
-                      label: const Text('Setujui & Selesaikan', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      icon: _isSubmitting
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.verified_rounded, size: 15),
+                      label: Text(
+                        _isSubmitting ? 'Proses...' : 'Setujui SOP',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                       onPressed: _isSubmitting ? null : _handleApprove,
                     ),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _infoRow(String label, String value, {Color? valueColor}) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          label,
+          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+        ),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: valueColor ?? const Color(0xFF0F172A),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -191,7 +191,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
         return Scaffold(
           backgroundColor: AppConstants.backgroundColor,
           appBar: AppBar(
-            backgroundColor: const Color(0xFFE4EAF4), // Platinum Cool Silver
+            backgroundColor: const Color(0xFFE4EAF4),
             foregroundColor: AppConstants.primaryColor,
             elevation: 0,
             titleSpacing: 14,
@@ -337,7 +337,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
               ),
               const Divider(height: 1, thickness: 1),
 
-              // Kategori Tugas Teknisi (2 Tab: Baru Dijadwalkan & Revisi dari Admin)
+              // Kategori Tugas Teknisi (2 Tab: Baru Dijadwalkan & Revisi Leader)
               Container(
                 color: Colors.white,
                 child: TabBar(
@@ -393,7 +393,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
                         children: [
                           const Flexible(
                             child: Text(
-                              'Revisi Admin',
+                              'Revisi Leader',
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -438,14 +438,14 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
                       emptyIcon: Icons.assignment_turned_in_rounded,
                       emptyTitle: 'Belum Ada Jadwal Instalasi Baru',
                       emptySubtitle:
-                          'Jadwal akan muncul secara otomatis setelah Admin memverifikasi paket & pembayaran pelanggan.',
+                          'Jadwal akan muncul secara otomatis setelah Leader menjadwalkan instalasi.',
                     ),
                     _buildJobList(
                       jobList: revisionJobs,
                       emptyIcon: Icons.fact_check_outlined,
                       emptyTitle: 'Tidak Ada Tugas Revisi',
                       emptySubtitle:
-                          'Laporan pemasangan yang dikembalikan Admin untuk perbaikan akan tampil di kategori ini.',
+                          'Laporan pemasangan yang dikembalikan Leader untuk perbaikan akan tampil di kategori ini.',
                     ),
                   ],
                 ),
@@ -527,66 +527,28 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Status baris atas: Tanggal & Jam + Status Lunas + Lifecycle
+            // Status baris atas: Tanggal & Jam + Status Lifecycle
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.event_note_rounded,
-                            size: 14,
+                      const Icon(
+                        Icons.event_note_rounded,
+                        size: 14,
+                        color: Colors.orange,
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          _formatSchedule(job),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 11,
                             color: Colors.orange,
                           ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              _formatSchedule(job),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 11,
-                                color: Colors.orange,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      // Badge Pembayaran Terverifikasi Lunas
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFDCFCE7),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: const Color(0xFF86EFAC)),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.check_rounded,
-                              size: 10,
-                              color: Color(0xFF15803D),
-                            ),
-                            SizedBox(width: 3),
-                            Text(
-                              'LUNAS',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF15803D),
-                              ),
-                            ),
-                          ],
                         ),
                       ),
                     ],
@@ -643,7 +605,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
             ),
             const SizedBox(height: 4),
 
-            // Paket Internet & Telepon (Anti-overflow)
+            // Paket Internet & Telepon
             Row(
               children: [
                 const Icon(
@@ -702,7 +664,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
             ),
             const SizedBox(height: 8),
 
-            // ODP & Catatan Admin
+            // ODP & Catatan Leader
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
@@ -734,10 +696,10 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
                       ),
                     ],
                   ),
-                  if (job.adminNotes != null) ...[
+                  if (job.adminNotes != null && job.adminNotes!.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(
-                      'Catatan Admin: ${job.adminNotes}',
+                      'Catatan Leader: ${job.adminNotes}',
                       style: TextStyle(
                         fontSize: 11,
                         color: Colors.grey.shade800,
@@ -772,7 +734,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
                         ),
                         SizedBox(width: 6),
                         Text(
-                          'Catatan Revisi dari Admin',
+                          'Catatan Revisi dari Leader',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
@@ -800,7 +762,6 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
             // Tombol Navigasi Google Maps & Aksi Pekerjaan
             Row(
               children: [
-                // Tombol Buka Maps
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: const Color(0xFF0077B6),
@@ -822,7 +783,6 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
                 ),
                 const Spacer(),
 
-                // Tombol Aksi Status
                 if (job.status == CustomerStatus.dijadwalkan)
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
@@ -920,7 +880,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
                         ),
                         SizedBox(width: 4),
                         Text(
-                          'Menunggu Verifikasi Admin',
+                          'Menunggu Verifikasi Leader',
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
