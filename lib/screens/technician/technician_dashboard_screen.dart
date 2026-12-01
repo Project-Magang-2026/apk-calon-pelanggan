@@ -26,7 +26,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
   final AuthService _authService = AuthService();
   late TabController _tabController;
 
-    @override
+  @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
@@ -43,6 +43,27 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
     _tabController.dispose();
     _repository.stopAutoRefresh();
     super.dispose();
+  }
+
+  String _formatSchedule(CustomerModel job) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+    ];
+
+    final date = job.scheduledDate;
+    final time = job.scheduledTimeSlot;
+
+    final dateStr = date != null
+        ? '${date.day} ${months[date.month - 1]} ${date.year}'
+        : null;
+
+    if (dateStr != null && time != null && time.isNotEmpty) {
+      return '$dateStr • $time';
+    }
+    if (dateStr != null) return dateStr;
+    if (time != null && time.isNotEmpty) return time;
+    return 'Belum dijadwalkan';
   }
 
   Future<void> _openMaps(CustomerModel job) async {
@@ -499,7 +520,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Status baris atas: Jadwal & Status Lunas & Lifecycle (Responsif)
+            // Status baris atas: Tanggal & Jam + Status Lunas + Lifecycle
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -513,17 +534,19 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(
-                            Icons.access_time_rounded,
+                            Icons.event_note_rounded,
                             size: 14,
                             color: Colors.orange,
                           ),
                           const SizedBox(width: 4),
-                          Text(
-                            job.scheduledTimeSlot ?? 'Hari Ini',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11,
-                              color: Colors.orange,
+                          Flexible(
+                            child: Text(
+                              _formatSchedule(job),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11,
+                                color: Colors.orange,
+                              ),
                             ),
                           ),
                         ],

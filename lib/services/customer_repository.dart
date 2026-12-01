@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import '../models/customer_model.dart';
 import '../utils/constants.dart';
 import 'api_service.dart';
-import 'geo_calculation_service.dart';
 
 class CustomerRepository extends ChangeNotifier {
   static final CustomerRepository _instance = CustomerRepository._internal();
@@ -31,17 +30,29 @@ class CustomerRepository extends ChangeNotifier {
     }
   }
 
-  /// Load jobs untuk teknisi tertentu
+  /// Load jobs untuk teknisi tertentu (dengan fallback ke fetchAllCustomers)
   Future<void> fetchJobsForTechnician(String technicianName) async {
     try {
       final jobs = await ApiService.fetchJobsForTechnician(technicianName);
-      _customers
-        ..clear()
-        ..addAll(jobs);
-      notifyListeners();
-      debugPrint('[CustomerRepository] Loaded ${jobs.length} jobs for $technicianName');
+      if (jobs.isNotEmpty) {
+        _customers
+          ..clear()
+          ..addAll(jobs);
+        notifyListeners();
+        debugPrint(
+          '[CustomerRepository] Loaded ${jobs.length} jobs for$technicianName',
+        );
+      } else {
+        debugPrint(
+          '[CustomerRepository] Endpoint teknisi kosong, fallback ke fetchAllCustomers()',
+        );
+        await fetchAllCustomers();
+      }
     } catch (e) {
-      debugPrint('[CustomerRepository] Gagal fetch jobs: $e');
+      debugPrint(
+        '[CustomerRepository] Gagal fetch jobs: $e, fallback ke fetchAllCustomers()',
+      );
+      await fetchAllCustomers();
     }
   }
 
@@ -70,15 +81,17 @@ class CustomerRepository extends ChangeNotifier {
 
   List<CustomerModel> getJobsForTechnician(String technicianName) {
     return _customers
-        .where((c) =>
-            (c.status == CustomerStatus.dijadwalkan ||
-                c.status == CustomerStatus.progresInstalasi ||
-                c.status == CustomerStatus.menungguVerifikasi ||
-                c.status == CustomerStatus.selesai) &&
-            (c.assignedTechnician != null &&
-                c.assignedTechnician!
-                    .toLowerCase()
-                    .contains(technicianName.toLowerCase())))
+        .where(
+          (c) =>
+              (c.status == CustomerStatus.dijadwalkan ||
+                  c.status == CustomerStatus.progresInstalasi ||
+                  c.status == CustomerStatus.menungguVerifikasi ||
+                  c.status == CustomerStatus.selesai) &&
+              (c.assignedTechnician != null &&
+                  c.assignedTechnician!.toLowerCase().contains(
+                    technicianName.toLowerCase(),
+                  )),
+        )
         .toList();
   }
 
@@ -121,7 +134,7 @@ class CustomerRepository extends ChangeNotifier {
     return success;
   }
 
-  /// Admin: Jadwalkan & assign teknisi
+  /// Admin: Verifikasi pembayaran + Jadwalkan (untuk Teknisi & Web Pelanggan)
   Future<bool> scheduleAndAssignTechnician({
     required String customerId,
     required DateTime scheduledDate,
@@ -135,15 +148,28 @@ class CustomerRepository extends ChangeNotifier {
     String? adminNotes,
   }) async {
     // Cek syarat: harus sudah bayar
+    PaymentStatus effectivePaymentStatus =
+        paymentStatus ?? PaymentStatus.belumBayar;
     final idx = _customers.indexWhere((c) => c.id == customerId);
-    if (idx != -1) {
-      final customer = _customers[idx];
-      final effectivePaymentStatus = paymentStatus ?? customer.paymentStatus;
-      if (effectivePaymentStatus != PaymentStatus.sudahBayar) {
-        return false;
-      }
+    if (idx != -1 && paymentStatus == null) {
+      effectivePaymentStatus = _customers[idx].paymentStatus;
     }
 
+    if (effectivePaymentStatus != PaymentStatus.sudahBayar) {
+      return false;
+    }
+
+    // 1. Pastikan status pembayaran & paket tersimpan dulu di backend
+    await ApiService.verifyPayment(
+      customerId: customerId,
+      paymentStatus: effectivePaymentStatus.name,
+      isPackageVerified: isPackageVerified,
+      paymentMethod: paymentMethod,
+      updatedPackage: selectedPackage,
+      updatedPrice: packagePrice,
+    );
+
+    // 2. Kirim jadwal ke backend (dibaca oleh Teknisi & Web Pelanggan)
     final formattedDate =
         '${scheduledDate.year}-${scheduledDate.month.toString().padLeft(2, '0')}-${scheduledDate.day.toString().padLeft(2, '0')}';
 
