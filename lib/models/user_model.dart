@@ -1,5 +1,6 @@
 enum UserRole {
   admin,
+  leader,
   technician,
 }
 
@@ -9,7 +10,7 @@ class UserModel {
   final String password;
   final String fullName;
   final UserRole role;
-  final String? teamName; // Khusus teknisi (misal: "Tim Alpha (Budi & Doni)")
+  final String? teamName;
   final String email;
 
   const UserModel({
@@ -23,5 +24,6 @@ class UserModel {
   });
 
   bool get isAdmin => role == UserRole.admin;
+  bool get isLeader => role == UserRole.leader;
   bool get isTechnician => role == UserRole.technician;
 }

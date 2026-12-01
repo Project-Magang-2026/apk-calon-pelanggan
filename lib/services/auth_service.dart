@@ -21,6 +21,14 @@ class AuthService extends ChangeNotifier {
       email: 'admin.dispatcher@mitramediadata.com',
     ),
     UserModel(
+      id: 'usr_leader_01',
+      username: 'leader',
+      password: 'leader123',
+      fullName: 'Koordinator Lapangan',
+      role: UserRole.leader,
+      email: 'leader.ops@mitramediadata.com',
+    ),
+    UserModel(
       id: 'usr_tek_01',
       username: 'tek_alpha',
       password: 'tek123',
@@ -49,13 +57,12 @@ class AuthService extends ChangeNotifier {
     ),
   ];
 
-  /// Login dengan verifikasi username, password, dan opsional kecocokan role
+  /// Login dengan deteksi role otomatis (Admin / Leader / Teknisi)
   Future<UserModel?> login(
     String username,
     String password, {
     UserRole? expectedRole,
   }) async {
-    // Simulasi delay autentikasi kecil untuk kesan responsif profesional
     await Future.delayed(const Duration(milliseconds: 300));
 
     final cleanUsername = username.trim().toLowerCase();

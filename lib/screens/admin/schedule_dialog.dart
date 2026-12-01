@@ -5,8 +5,13 @@ import '../../utils/constants.dart';
 
 class ScheduleDialog extends StatefulWidget {
   final CustomerModel customer;
+  final bool isAdminOnly;
 
-  const ScheduleDialog({super.key, required this.customer});
+  const ScheduleDialog({
+    super.key,
+    required this.customer,
+    this.isAdminOnly = false,
+  });
 
   @override
   State<ScheduleDialog> createState() => _ScheduleDialogState();
@@ -50,7 +55,6 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
   @override
   void initState() {
     super.initState();
-    // Validasi paket agar tidak error di dropdown
     if (_packagePrices.containsKey(widget.customer.selectedPackage)) {
       _selectedPackage = widget.customer.selectedPackage;
     } else {
@@ -60,7 +64,6 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
     _isPackageVerified = widget.customer.isPackageVerified;
     _paymentStatus = widget.customer.paymentStatus;
 
-    // Normalisasi metode pembayaran agar selalu ada di daftar dropdown
     final initialMethod = widget.customer.paymentMethod;
     if (initialMethod != null && _paymentMethods.contains(initialMethod)) {
       _paymentMethod = initialMethod;
@@ -120,9 +123,11 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Sortir & Verifikasi Pendaftaran',
-                            style: TextStyle(
+                          Text(
+                            widget.isAdminOnly
+                                ? 'ACC & Verifikasi Pendaftaran'
+                                : 'Penjadwalan Teknisi (Leader)',
+                            style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
                             ),
@@ -162,10 +167,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                         initialValue: _selectedPackage,
                         decoration: const InputDecoration(
                           labelText: 'Paket Terpilih',
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
+                          contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                           border: OutlineInputBorder(),
                         ),
                         items: _packagePrices.keys.map((pkg) {
@@ -182,8 +184,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                           if (val != null) {
                             setState(() {
                               _selectedPackage = val;
-                              _packagePrice =
-                                  _packagePrices[val] ?? _packagePrice;
+                              _packagePrice = _packagePrices[val] ?? _packagePrice;
                             });
                           }
                         },
@@ -194,10 +195,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                         contentPadding: EdgeInsets.zero,
                         title: const Text(
                           'Paket sudah sesuai coverage dan kebutuhan pelanggan',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
                         ),
                         value: _isPackageVerified,
                         activeColor: AppConstants.primaryColor,
@@ -236,22 +234,15 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                         children: [
                           Expanded(
                             child: InkWell(
-                              onTap: () => setState(
-                                () => _paymentStatus = PaymentStatus.belumBayar,
-                              ),
+                              onTap: () => setState(() => _paymentStatus = PaymentStatus.belumBayar),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 8,
-                                ),
+                                padding: const EdgeInsets.symmetric(vertical: 8),
                                 decoration: BoxDecoration(
-                                  color:
-                                      _paymentStatus == PaymentStatus.belumBayar
+                                  color: _paymentStatus == PaymentStatus.belumBayar
                                       ? Colors.orange.shade700
                                       : Colors.white,
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: Colors.orange.shade700,
-                                  ),
+                                  border: Border.all(color: Colors.orange.shade700),
                                 ),
                                 child: Center(
                                   child: Text(
@@ -259,9 +250,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 12,
-                                      color:
-                                          _paymentStatus ==
-                                              PaymentStatus.belumBayar
+                                      color: _paymentStatus == PaymentStatus.belumBayar
                                           ? Colors.white
                                           : Colors.orange.shade700,
                                     ),
@@ -273,22 +262,15 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: InkWell(
-                              onTap: () => setState(
-                                () => _paymentStatus = PaymentStatus.sudahBayar,
-                              ),
+                              onTap: () => setState(() => _paymentStatus = PaymentStatus.sudahBayar),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 8,
-                                ),
+                                padding: const EdgeInsets.symmetric(vertical: 8),
                                 decoration: BoxDecoration(
-                                  color:
-                                      _paymentStatus == PaymentStatus.sudahBayar
+                                  color: _paymentStatus == PaymentStatus.sudahBayar
                                       ? Colors.green.shade700
                                       : Colors.white,
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: Colors.green.shade700,
-                                  ),
+                                  border: Border.all(color: Colors.green.shade700),
                                 ),
                                 child: Center(
                                   child: Text(
@@ -296,9 +278,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 12,
-                                      color:
-                                          _paymentStatus ==
-                                              PaymentStatus.sudahBayar
+                                      color: _paymentStatus == PaymentStatus.sudahBayar
                                           ? Colors.white
                                           : Colors.green.shade700,
                                     ),
@@ -314,11 +294,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                       if (_paymentStatus == PaymentStatus.sudahBayar) ...[
                         Row(
                           children: [
-                            const Icon(
-                              Icons.check_circle,
-                              color: Colors.green,
-                              size: 15,
-                            ),
+                            const Icon(Icons.check_circle, color: Colors.green, size: 15),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
@@ -338,10 +314,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                           initialValue: _paymentMethod,
                           decoration: const InputDecoration(
                             labelText: 'Metode Pembayaran',
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
+                            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                             border: OutlineInputBorder(),
                           ),
                           items: _paymentMethods.map((m) {
@@ -355,24 +328,18 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                             );
                           }).toList(),
                           onChanged: (val) {
-                            if (val != null) {
-                              setState(() => _paymentMethod = val);
-                            }
+                            if (val != null) setState(() => _paymentMethod = val);
                           },
                         ),
                       ] else ...[
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              Icons.warning_amber_rounded,
-                              color: Colors.orange.shade800,
-                              size: 16,
-                            ),
+                            Icon(Icons.warning_amber_rounded, color: Colors.orange.shade800, size: 16),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'Perhatian: Teknisi TIDAK BOLEH ditugaskan sebelum pelanggan melakukan pembayaran awal.',
+                                'Tandai "Sudah Bayar / Lunas" agar data diteruskan ke Leader untuk penjadwalan teknisi.',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: Colors.orange.shade900,
@@ -386,188 +353,133 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 14),
 
-                // BAGIAN 3: BERITAHU & TUGASKAN KE TEKNISI
-                _buildSectionTitle(
-                  '3. Jadwal & Beritahu Teknisi Lapangan',
-                  Icons.engineering,
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: canAssignTechnician
-                        ? Colors.blue.shade50
-                        : Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: canAssignTechnician
-                          ? Colors.blue.shade200
-                          : Colors.grey.shade300,
+                // BAGIAN 3: HANYA TAMPIL UNTUK LEADER (isAdminOnly == false)
+                if (!widget.isAdminOnly) ...[
+                  const SizedBox(height: 14),
+                  _buildSectionTitle(
+                    '3. Jadwal & Beritahu Teknisi Lapangan',
+                    Icons.engineering,
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: canAssignTechnician ? Colors.blue.shade50 : Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: canAssignTechnician ? Colors.blue.shade200 : Colors.grey.shade300,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Tanggal Pemasangan:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 4),
+                        InkWell(
+                          onTap: canAssignTechnician
+                              ? () async {
+                                  final picked = await showDatePicker(
+                                    context: context,
+                                    initialDate: _selectedDate,
+                                    firstDate: DateTime.now(),
+                                    lastDate: DateTime.now().add(const Duration(days: 30)),
+                                  );
+                                  if (picked != null) setState(() => _selectedDate = picked);
+                                }
+                              : null,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: Colors.grey.shade300),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: canAssignTechnician ? Colors.black87 : Colors.grey,
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.calendar_month,
+                                  size: 16,
+                                  color: canAssignTechnician ? Colors.blue : Colors.grey,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+
+                        const Text('Jam Pemasangan (Manual):', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 4),
+                        TextField(
+                          controller: _slotController,
+                          enabled: canAssignTechnician,
+                          style: const TextStyle(fontSize: 12),
+                          decoration: InputDecoration(
+                            filled: true,
+                            fillColor: canAssignTechnician ? Colors.white : Colors.grey.shade200,
+                            hintText: 'Contoh: 09.00 - 12.00 atau 14.30 WIB',
+                            hintStyle: TextStyle(fontSize: 11, color: Colors.grey.shade400),
+                            prefixIcon: Icon(
+                              Icons.access_time_rounded,
+                              size: 16,
+                              color: canAssignTechnician ? Colors.blue : Colors.grey,
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            border: const OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+
+                        const Text('Tugaskan ke Tim Teknisi:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 4),
+                        DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue: _selectedTechnician,
+                          decoration: const InputDecoration(
+                            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            border: OutlineInputBorder(),
+                          ),
+                          items: _technicians.map((t) {
+                            return DropdownMenuItem(
+                              value: t,
+                              child: Text(t, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                            );
+                          }).toList(),
+                          onChanged: canAssignTechnician
+                              ? (val) => setState(() => _selectedTechnician = val!)
+                              : null,
+                        ),
+                        const SizedBox(height: 8),
+
+                        TextField(
+                          controller: _notesController,
+                          maxLines: 2,
+                          enabled: canAssignTechnician,
+                          style: const TextStyle(fontSize: 11),
+                          decoration: InputDecoration(
+                            hintText: 'Catatan untuk teknisi (misal: kabel lewat plafon)...',
+                            hintStyle: TextStyle(fontSize: 11, color: Colors.grey.shade400),
+                            contentPadding: const EdgeInsets.all(8),
+                            border: const OutlineInputBorder(),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 1. Tanggal Pemasangan
-                      const Text(
-                        'Tanggal Pemasangan:',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      InkWell(
-                        onTap: canAssignTechnician
-                            ? () async {
-                                final picked = await showDatePicker(
-                                  context: context,
-                                  initialDate: _selectedDate,
-                                  firstDate: DateTime.now(),
-                                  lastDate: DateTime.now().add(
-                                    const Duration(days: 30),
-                                  ),
-                                );
-                                if (picked != null) {
-                                  setState(() => _selectedDate = picked);
-                                }
-                              }
-                            : null,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: Colors.grey.shade300),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: canAssignTechnician
-                                      ? Colors.black87
-                                      : Colors.grey,
-                                ),
-                              ),
-                              Icon(
-                                Icons.calendar_month,
-                                size: 16,
-                                color: canAssignTechnician
-                                    ? Colors.blue
-                                    : Colors.grey,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
+                ],
 
-                      // 2. Slot Waktu (Input Manual)
-                      const Text(
-                        'Jam Pemasangan (Manual):',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      TextField(
-                        controller: _slotController,
-                        enabled: canAssignTechnician,
-                        style: const TextStyle(fontSize: 12),
-                        decoration: InputDecoration(
-                          filled: true,
-                          fillColor: canAssignTechnician
-                              ? Colors.white
-                              : Colors.grey.shade200,
-                          hintText: 'Contoh: 09.00 - 12.00 atau 14.30 WIB',
-                          hintStyle: TextStyle(
-                            fontSize: 11,
-                            color: Colors.grey.shade400,
-                          ),
-                          prefixIcon: Icon(
-                            Icons.access_time_rounded,
-                            size: 16,
-                            color: canAssignTechnician
-                                ? Colors.blue
-                                : Colors.grey,
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          border: const OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-
-                      // 3. Tim Teknisi
-                      const Text(
-                        'Tugaskan ke Tim Teknisi:',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: _selectedTechnician,
-                        decoration: const InputDecoration(
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          border: OutlineInputBorder(),
-                        ),
-                        items: _technicians.map((t) {
-                          return DropdownMenuItem(
-                            value: t,
-                            child: Text(
-                              t,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: canAssignTechnician
-                            ? (val) => setState(() => _selectedTechnician = val!)
-                            : null,
-                      ),
-                      const SizedBox(height: 8),
-
-                      // 4. Catatan Admin untuk Teknisi
-                      TextField(
-                        controller: _notesController,
-                        maxLines: 2,
-                        enabled: canAssignTechnician,
-                        style: const TextStyle(fontSize: 11),
-                        decoration: InputDecoration(
-                          hintText:
-                              'Catatan untuk teknisi (misal: kabel lewat plafon)...',
-                          hintStyle: TextStyle(
-                            fontSize: 11,
-                            color: Colors.grey.shade400,
-                          ),
-                          contentPadding: const EdgeInsets.all(8),
-                          border: const OutlineInputBorder(),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
                 const SizedBox(height: 16),
 
-                // Tombol Aksi Responsif
+                // Tombol Aksi
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -575,110 +487,95 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                   runSpacing: 8,
                   children: [
                     TextButton(
-                      onPressed: _isSubmitting
-                          ? null
-                          : () => Navigator.pop(context),
-                      child: const Text(
-                        'Tutup',
-                        style: TextStyle(color: Colors.grey),
-                      ),
+                      onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+                      child: const Text('Tutup', style: TextStyle(color: Colors.grey)),
                     ),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        // Simpan Verifikasi Saja
-                        OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
+                        if (widget.isAdminOnly)
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppConstants.primaryColor,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                             ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 10,
+                            icon: _isSubmitting
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  )
+                                : const Icon(Icons.check_circle_rounded, size: 14),
+                            label: Text(
+                              _isSubmitting
+                                  ? 'Menyimpan...'
+                                  : (_paymentStatus == PaymentStatus.sudahBayar
+                                      ? 'ACC & Kirim ke Leader'
+                                      : 'Simpan Status'),
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                             ),
-                          ),
-                          onPressed: _isSubmitting
-                              ? null
-                              : () async {
-                                  setState(() => _isSubmitting = true);
-                                  await CustomerRepository()
-                                      .verifyPackageAndPayment(
-                                        customerId: widget.customer.id,
-                                        isPackageVerified: _isPackageVerified,
-                                        paymentStatus: _paymentStatus,
-                                        updatedPackage: _selectedPackage,
-                                        updatedPrice: _packagePrice,
-                                        paymentMethod:
-                                            _paymentStatus ==
-                                                PaymentStatus.sudahBayar
-                                            ? _paymentMethod
-                                            : null,
-                                      );
-                                  if (!mounted) return;
-                                  setState(() => _isSubmitting = false);
-                                  Navigator.pop(context);
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Data sortir & verifikasi berhasil diperbarui.',
+                            onPressed: _isSubmitting
+                                ? null
+                                : () async {
+                                    setState(() => _isSubmitting = true);
+                                    await CustomerRepository().verifyPackageAndPayment(
+                                      customerId: widget.customer.id,
+                                      isPackageVerified: _isPackageVerified,
+                                      paymentStatus: _paymentStatus,
+                                      updatedPackage: _selectedPackage,
+                                      updatedPrice: _packagePrice,
+                                      paymentMethod: _paymentStatus == PaymentStatus.sudahBayar
+                                          ? _paymentMethod
+                                          : null,
+                                    );
+                                    if (!mounted) return;
+                                    setState(() => _isSubmitting = false);
+                                    Navigator.pop(context);
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          _paymentStatus == PaymentStatus.sudahBayar
+                                              ? 'ACC berhasil! Data diteruskan ke Leader untuk penjadwalan.'
+                                              : 'Status pendaftaran berhasil diperbarui.',
+                                        ),
+                                        backgroundColor: _paymentStatus == PaymentStatus.sudahBayar
+                                            ? Colors.green
+                                            : Colors.blueGrey,
                                       ),
-                                      backgroundColor: Colors.blueGrey,
-                                    ),
-                                  );
-                                },
-                          child: const Text(
-                            'Simpan Status',
-                            style: TextStyle(fontSize: 12),
-                          ),
-                        ),
-
-                        // Tombol Jadwalkan & Kirim ke Teknisi + Web Pelanggan
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: canAssignTechnician
-                                ? AppConstants.primaryColor
-                                : Colors.grey,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
+                                    );
+                                  },
+                          )
+                        else
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: canAssignTechnician ? AppConstants.primaryColor : Colors.grey,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                             ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
+                            icon: _isSubmitting
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  )
+                                : const Icon(Icons.send_rounded, size: 14),
+                            label: Text(
+                              _isSubmitting ? 'Mengirim...' : 'Jadwalkan & Kirim',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                             ),
-                          ),
-                          icon: _isSubmitting
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.send_rounded, size: 14),
-                          label: Text(
-                            _isSubmitting ? 'Mengirim...' : 'Jadwalkan & Kirim',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          onPressed: _isSubmitting
-                              ? null
-                              : (canAssignTechnician
+                            onPressed: _isSubmitting
+                                ? null
+                                : (canAssignTechnician
                                     ? () async {
-                                        final manualSlot = _slotController.text
-                                            .trim();
+                                        final manualSlot = _slotController.text.trim();
                                         if (manualSlot.isEmpty) {
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
+                                          ScaffoldMessenger.of(context).showSnackBar(
                                             const SnackBar(
-                                              content: Text(
-                                                'Mohon isi jam pemasangan terlebih dahulu.',
-                                              ),
+                                              content: Text('Mohon isi jam pemasangan terlebih dahulu.'),
                                               backgroundColor: Colors.orange,
                                             ),
                                           );
@@ -687,39 +584,27 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
 
                                         setState(() => _isSubmitting = true);
 
-                                        final success =
-                                            await CustomerRepository()
-                                                .scheduleAndAssignTechnician(
-                                                  customerId:
-                                                      widget.customer.id,
-                                                  scheduledDate: _selectedDate,
-                                                  scheduledTimeSlot: manualSlot,
-                                                  assignedTechnician:
-                                                      _selectedTechnician,
-                                                  paymentStatus: _paymentStatus,
-                                                  paymentMethod: _paymentMethod,
-                                                  selectedPackage:
-                                                      _selectedPackage,
-                                                  packagePrice: _packagePrice,
-                                                  isPackageVerified:
-                                                      _isPackageVerified,
-                                                  adminNotes:
-                                                      _notesController.text
-                                                          .trim()
-                                                          .isEmpty
-                                                      ? null
-                                                      : _notesController.text
-                                                            .trim(),
-                                                );
+                                        final success = await CustomerRepository().scheduleAndAssignTechnician(
+                                          customerId: widget.customer.id,
+                                          scheduledDate: _selectedDate,
+                                          scheduledTimeSlot: manualSlot,
+                                          assignedTechnician: _selectedTechnician,
+                                          paymentStatus: _paymentStatus,
+                                          paymentMethod: _paymentMethod,
+                                          selectedPackage: _selectedPackage,
+                                          packagePrice: _packagePrice,
+                                          isPackageVerified: _isPackageVerified,
+                                          adminNotes: _notesController.text.trim().isEmpty
+                                              ? null
+                                              : _notesController.text.trim(),
+                                        );
 
                                         if (!mounted) return;
                                         setState(() => _isSubmitting = false);
 
                                         if (success) {
                                           Navigator.pop(context);
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
+                                          ScaffoldMessenger.of(context).showSnackBar(
                                             SnackBar(
                                               content: Text(
                                                 'Jadwal berhasil dikirim ke $_selectedTechnician dan Web Pelanggan.',
@@ -728,31 +613,25 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                                             ),
                                           );
                                         } else {
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
+                                          ScaffoldMessenger.of(context).showSnackBar(
                                             const SnackBar(
-                                              content: Text(
-                                                'Gagal mengirim jadwal ke server. Coba lagi.',
-                                              ),
+                                              content: Text('Gagal mengirim jadwal ke server. Coba lagi.'),
                                               backgroundColor: Colors.redAccent,
                                             ),
                                           );
                                         }
                                       }
                                     : () {
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
+                                        ScaffoldMessenger.of(context).showSnackBar(
                                           const SnackBar(
                                             content: Text(
-                                              'Gagal: Tandai status pembayaran "Sudah Bayar" terlebih dahulu sebelum menugaskan teknisi.',
+                                              'Gagal: Status pembayaran harus "Sudah Bayar" terlebih dahulu.',
                                             ),
                                             backgroundColor: Colors.redAccent,
                                           ),
                                         );
                                       }),
-                        ),
+                          ),
                       ],
                     ),
                   ],
@@ -772,11 +651,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
         const SizedBox(width: 6),
         Text(
           title,
-          style: const TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 12,
-            color: Colors.black87,
-          ),
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
         ),
       ],
     );
