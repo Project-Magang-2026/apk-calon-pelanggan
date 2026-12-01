@@ -456,26 +456,25 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 onPressed: _isAcceptable
-                    ? () {
-                        final success = CustomerRepository().submitTechnicianReport(
-                          customerId: widget.customer.id,
-                          modemSerialNumber: _snModemController.text.trim(),
-                          odpPortUsed: _portOdpController.text.trim(),
-                          opticalAttenuationDbm: _currentAttenuation,
-                          installationPhotoUrl: _pickedPhoto?.path,
-                        );
-
-                        if (success) {
-                          Navigator.pop(context);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Laporan terkirim! Menunggu verifikasi Admin.'),
-                              backgroundColor: Color(0xFF0077B6),
-                            ),
-                          );
-                        }
-                      }
-                    : null,
+    ? () async {
+        final success = await CustomerRepository().submitTechnicianReport(
+            customerId: widget.customer.id,
+            modemSerialNumber: _snModemController.text.trim(),
+            odpPortUsed: _portOdpController.text.trim(),
+            opticalAttenuationDbm: _currentAttenuation,
+            installationPhotoUrl: _pickedPhoto?.path,
+        );
+        if (success && mounted) {
+            Navigator.pop(context);
+            ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                    content: Text('Laporan terkirim! Menunggu verifikasi Admin.'),
+                    backgroundColor: Color(0xFF0077B6),
+                ),
+            );
+        }
+    }
+    : null,
               ),
             ),
           ],

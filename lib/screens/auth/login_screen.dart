@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../settings_screen.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
 import '../../utils/constants.dart';
@@ -349,35 +350,73 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _buildBrandHeader() {
-    return Column(
-      children: [
-        Image.asset(
-          'assets/images/logo_mimedia.png',
-          height: 82,
-          fit: BoxFit.contain,
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          decoration: BoxDecoration(
-            color: AppConstants.secondaryColor,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: AppConstants.secondaryColor.withValues(alpha: 0.25),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
-              ),
-            ],
+  return Row(
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      Column(
+        children: [
+          Image.asset(
+            'assets/images/logo_mimedia.png',
+            height: 82,
+            fit: BoxFit.contain,
           ),
-          child: const Text(
-            'FTTH Monitoring & Installation System',
-            style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppConstants.secondaryColor,
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: AppConstants.secondaryColor.withOpacity(0.25),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: const Text(
+              'FTTH Monitoring & Installation System',
+              style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(width: 8),
+      // Tombol Settings (gear icon)
+      Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+            );
+          },
+          borderRadius: BorderRadius.circular(50),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.1),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: const Icon(
+              Icons.settings,
+              color: Color(0xFF0077B6),
+              size: 20,
+            ),
           ),
         ),
-      ],
-    );
-  }
+      ),
+    ],
+  );
+}
 
   void _switchRoleTab(UserRole role) {
     if (_selectedRoleTab == role) return;

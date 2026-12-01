@@ -22,52 +22,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
-  @override
+   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 5, vsync: this);
 
-    // Dengar stream untuk notifikasi calon pelanggan baru dari Web
-    _repository.onNewCustomerAdded.listen((newCustomer) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: const Color(0xFF0077B6),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            duration: const Duration(seconds: 4),
-            content: Row(
-              children: [
-                const Icon(Icons.notifications_active_rounded, color: Colors.amberAccent),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Pendaftaran Baru Masuk dari Website!',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                      ),
-                      Text(
-                        '${newCustomer.fullName} - ${newCustomer.selectedPackage}',
-                        style: const TextStyle(fontSize: 12, color: Colors.white70),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      }
-    });
+    // Load data dari API
+    _repository.fetchAllCustomers();
+
+    // Auto-refresh setiap 15 detik
+    _repository.startAutoRefresh();
   }
 
-  @override
+    @override
   void dispose() {
     _tabController.dispose();
     _searchController.dispose();
+    _repository.stopAutoRefresh();
     super.dispose();
   }
 
@@ -111,32 +82,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           ),
         ],
       ),
-    );
-  }
-
-  void _simulateIncomingWebRegistration() {
-    final sampleNames = ['Rizky Ramadhan', 'Siti Rahmawati', 'Dedi Kurniawan', 'Putri Ayu'];
-    final samplePackages = ['30 Mbps Hemat Rumah', '50 Mbps Super Cepat', '100 Mbps Pro Gamer/Bisnis'];
-    final sampleAddresses = [
-      'Jl. Anggrek No. 15, RT 03/RW 02',
-      'Komplek Permata Blok D-08',
-      'Jl. Sudirman Gg. Melati No. 4',
-      'Perumahan Griya Indah Blok E-11'
-    ];
-
-    final int count = _repository.allCustomers.length + 1;
-    final name = sampleNames[count % sampleNames.length];
-    final pkg = samplePackages[count % samplePackages.length];
-    final addr = sampleAddresses[count % sampleAddresses.length];
-
-    _repository.registerCustomerFromWeb(
-      fullName: '$name (Web)',
-      phoneNumber: '0812${(10000000 + count * 883).toString().substring(0, 8)}',
-      address: addr,
-      selectedPackage: pkg,
-      latitude: -6.200200 + (count * 0.001),
-      longitude: 106.816800 + (count * 0.001),
-      packagePrice: pkg.contains('30') ? 225000 : (pkg.contains('50') ? 320000 : 499000),
     );
   }
 
@@ -209,11 +154,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               ],
             ),
             actions: [
-              IconButton(
-                tooltip: 'Simulasikan Data Masuk dari Web',
-                icon: const Icon(Icons.add_to_photos_rounded, color: AppConstants.primaryColor, size: 22),
-                onPressed: _simulateIncomingWebRegistration,
-              ),
               IconButton(
                 tooltip: 'Keluar / Logout',
                 icon: const Icon(Icons.logout_rounded, color: AppConstants.secondaryColor, size: 20),

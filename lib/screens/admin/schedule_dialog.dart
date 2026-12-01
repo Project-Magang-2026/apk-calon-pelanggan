@@ -487,7 +487,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                           icon: const Icon(Icons.send_rounded, size: 14),
                           label: const Text('Beritahu Teknisi', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                           onPressed: canAssignTechnician
-                              ? () {
+                              ? () async {
                                   final manualSlot = _slotController.text.trim();
                                   if (manualSlot.isEmpty) {
                                     ScaffoldMessenger.of(context).showSnackBar(
@@ -498,20 +498,18 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                                     );
                                     return;
                                   }
-
-                                  final success = CustomerRepository().scheduleAndAssignTechnician(
-                                    customerId: widget.customer.id,
-                                    scheduledDate: _selectedDate,
-                                    scheduledTimeSlot: manualSlot,
-                                    assignedTechnician: _selectedTechnician,
-                                    paymentStatus: _paymentStatus,
-                                    paymentMethod: _paymentMethod,
-                                    selectedPackage: _selectedPackage,
-                                    packagePrice: _packagePrice,
-                                    isPackageVerified: _isPackageVerified,
-                                    adminNotes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
-                                  );
-
+                                 final success = await CustomerRepository().scheduleAndAssignTechnician(
+                                  customerId: widget.customer.id,
+                                  scheduledDate: _selectedDate,
+                                  scheduledTimeSlot: manualSlot,
+                                  assignedTechnician: _selectedTechnician,
+                                  paymentStatus: _paymentStatus,
+                                  paymentMethod: _paymentMethod,
+                                  selectedPackage: _selectedPackage,
+                                  packagePrice: _packagePrice,
+                                  isPackageVerified: _isPackageVerified,
+                                  adminNotes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
+                                );
                                   if (success) {
                                     Navigator.pop(context);
                                     ScaffoldMessenger.of(context).showSnackBar(

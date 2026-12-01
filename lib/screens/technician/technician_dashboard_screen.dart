@@ -26,15 +26,22 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
   final AuthService _authService = AuthService();
   late TabController _tabController;
 
-  @override
+    @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+
+    // Load jobs teknisi dari API
+    _repository.fetchJobsForTechnician(widget.technicianName);
+
+    // Auto-refresh setiap 15 detik
+    _repository.startAutoRefresh(technicianName: widget.technicianName);
   }
 
   @override
   void dispose() {
     _tabController.dispose();
+    _repository.stopAutoRefresh();
     super.dispose();
   }
 

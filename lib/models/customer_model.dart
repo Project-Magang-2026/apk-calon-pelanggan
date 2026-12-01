@@ -19,48 +19,42 @@ extension PaymentStatusExtension on PaymentStatus {
 
 class CustomerModel {
   final String id;
-  final String registrationCode; // Format: MMD-YYYYMM-XXX
+  final String registrationCode;
   final String fullName;
   final String phoneNumber;
   final String address;
-  String selectedPackage; // e.g. "30 Mbps Home", "50 Mbps Pro"
+  String selectedPackage;
   final double latitude;
   final double longitude;
   final DateTime createdAt;
 
-  // Status Lifecycle (5 Status: Menunggu Jadwal -> Dijadwalkan -> Progres -> Menunggu Verifikasi -> Selesai)
   CustomerStatus status;
 
-  // Smart Coverage Info
   final String nearestOdpCode;
-  final double distanceToOdpMeter; // dalam meter
+  final double distanceToOdpMeter;
 
-  // Verifikasi & Sortir Admin
   bool isPackageVerified;
   PaymentStatus? _paymentStatus;
   PaymentStatus get paymentStatus => _paymentStatus ?? PaymentStatus.belumBayar;
   set paymentStatus(PaymentStatus value) => _paymentStatus = value;
 
-  String? paymentMethod; // e.g. "Transfer Mandiri", "QRIS", "Tunai"
-  int packagePrice; // Biaya langganan/deposit awal (Rp)
+  String? paymentMethod;
+  int packagePrice;
   DateTime? paymentDate;
 
-  // Penjadwalan & Petugas (Diisi Admin setelah lolos verifikasi bayar)
   DateTime? scheduledDate;
-  String? scheduledTimeSlot; // e.g. "Pagi (09.00 - 12.00)"
-  String? assignedTechnician; // e.g. "Tim Alpha (Budi & Doni)"
+  String? scheduledTimeSlot;
+  String? assignedTechnician;
   String? adminNotes;
 
-  // Eksekusi Teknis (Diisi Teknisi saat kirim laporan)
   String? modemSerialNumber;
   String? odpPortUsed;
-  double? opticalAttenuationDbm; // Redaman dalam -dBm (e.g. -20.5)
+  double? opticalAttenuationDbm;
   String? installationPhotoUrl;
   DateTime? reportSubmittedAt;
 
-  // Verifikasi Laporan Akhir oleh Admin
-  String? adminFeedback; // Catatan persetujuan atau catatan revisi dari admin
-  bool needsRevision; // Penanda apakah tugas dikembalikan admin untuk revisi
+  String? adminFeedback;
+  bool needsRevision;
   DateTime? completedAt;
 
   CustomerModel({
@@ -98,7 +92,11 @@ class CustomerModel {
   bool get isReadyForTechnician =>
       isPackageVerified && paymentStatus == PaymentStatus.sudahBayar;
 
-  // Salin dengan update status/data
+  bool get isAttenuationAcceptable {
+    if (opticalAttenuationDbm == null) return false;
+    return opticalAttenuationDbm! >= -25.0 && opticalAttenuationDbm! <= -14.0;
+  }
+
   CustomerModel copyWith({
     CustomerStatus? status,
     String? selectedPackage,
@@ -153,13 +151,8 @@ class CustomerModel {
     );
   }
 
-  // Helper untuk mengecek apakah sinyal redaman lolos standar ISP
-  bool get isAttenuationAcceptable {
-    if (opticalAttenuationDbm == null) return false;
-    return opticalAttenuationDbm! >= -25.0 && opticalAttenuationDbm! <= -15.0;
-  }
-
-  /// Konversi model ke Map untuk Cloud Firestore
+  // ========== FIRESTORE (fromMap / toMap) ==========
+  
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -194,7 +187,6 @@ class CustomerModel {
     };
   }
 
-  /// Buat model dari dokumen Cloud Firestore
   factory CustomerModel.fromMap(Map<String, dynamic> map, {String? id}) {
     return CustomerModel(
       id: id ?? (map['id'] as String? ?? ''),
@@ -235,12 +227,158 @@ class CustomerModel {
     );
   }
 
+  // ========== GO BACKEND API (fromJson / toJson) ==========
+  
+  factory CustomerModel.fromJson(Map<String, dynamic> json) {
+    T? getField<T>(List<String> keys, [T? defaultValue]) {
+      for (final key in keys) {
+        if (json[key] != null) {
+          final val = json[key];
+          if (T == int && val is num) return val.toInt() as T;
+          if (T == double && val is num) return val.toDouble() as T;
+          if (val is T) return val;
+        }
+      }
+      return defaultValue;
+    }
+
+    final statusStr = getField<String>(['status']) ?? 'menungguJadwal';
+    final status = CustomerStatus.values.firstWhere(
+      (s) => s.name == statusStr,
+      orElse: () => CustomerStatus.menungguJadwal,
+    );
+
+    final paymentStr = getField<String>(['paymentStatus', 'payment_status']) ?? 'belumBayar';
+    final paymentStatus = PaymentStatus.values.firstWhere(
+      (p) => p.name == paymentStr,
+      orElse: () => PaymentStatus.belumBayar,
+    );
+
+    return CustomerModel(
+      id: getField<String>(['id']) ?? '',
+      registrationCode: getField<String>(['registrationCode', 'id_registrasi']) ?? '',
+      fullName: getField<String>(['fullName', 'nama']) ?? '',
+      phoneNumber: getField<String>(['phoneNumber', 'no_hp']) ?? '',
+      address: getField<String>(['address', 'alamat']) ?? '',
+      selectedPackage: getField<String>([
+        'selectedPackageName',
+        'selectedPackage',
+        'paket',
+      ]) ?? '30 Mbps Hemat Rumah',
+      latitude: getField<double>(['latitude']) ?? 0.0,
+      longitude: getField<double>(['longitude']) ?? 0.0,
+      createdAt: _parseApiDateTime(json['createdAt'] ?? json['created_at']) ?? DateTime.now(),
+      status: status,
+      nearestOdpCode: getField<String>(['nearestOdpCode']) ?? 'ODP-MANUAL-CHECK',
+      distanceToOdpMeter: getField<double>(['distanceToOdpMeter']) ?? 0.0,
+      isPackageVerified: getField<bool>(['isPackageVerified']) ?? false,
+      paymentStatus: paymentStatus,
+      paymentMethod: getField<String>(['paymentMethod', 'payment_method']),
+      packagePrice: getField<int>(['packagePrice', 'package_price']) ?? 320000,
+      paymentDate: _parseApiDateTime(json['paymentDate'] ?? json['payment_date']),
+      scheduledDate: _parseApiDateTime(json['scheduledDate'] ?? json['scheduled_date']),
+      scheduledTimeSlot: getField<String>(['scheduledTimeSlot', 'scheduled_time_slot']),
+      assignedTechnician: getField<String>(['assignedTechnician', 'assigned_technician']),
+      adminNotes: getField<String>(['adminNotes', 'admin_notes']),
+      modemSerialNumber: getField<String>(['modemSerialNumber', 'modem_serial_number']),
+      odpPortUsed: getField<String>(['odpPortUsed', 'odp_port_used']),
+      opticalAttenuationDbm: getField<double>(['opticalAttenuationDbm', 'optical_attenuation_dbm']),
+      installationPhotoUrl: getField<String>(['installationPhotoUrl', 'installation_photo_url']),
+      reportSubmittedAt: _parseApiDateTime(json['reportSubmittedAt'] ?? json['report_submitted_at']),
+      adminFeedback: getField<String>(['adminFeedback', 'admin_feedback']),
+      needsRevision: getField<bool>(['needsRevision', 'needs_revision']) ?? false,
+      completedAt: _parseApiDateTime(json['completedAt'] ?? json['completed_at']),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'registrationCode': registrationCode,
+      'fullName': fullName,
+      'phoneNumber': phoneNumber,
+      'address': address,
+      'selectedPackage': selectedPackage,
+      'latitude': latitude,
+      'longitude': longitude,
+      'createdAt': createdAt.toIso8601String(),
+      'status': status.name,
+      'nearestOdpCode': nearestOdpCode,
+      'distanceToOdpMeter': distanceToOdpMeter,
+      'isPackageVerified': isPackageVerified,
+      'paymentStatus': paymentStatus.name,
+      'paymentMethod': paymentMethod,
+      'packagePrice': packagePrice,
+      'paymentDate': paymentDate?.toIso8601String(),
+      'scheduledDate': scheduledDate?.toIso8601String(),
+      'scheduledTimeSlot': scheduledTimeSlot,
+      'assignedTechnician': assignedTechnician,
+      'adminNotes': adminNotes,
+      'modemSerialNumber': modemSerialNumber,
+      'odpPortUsed': odpPortUsed,
+      'opticalAttenuationDbm': opticalAttenuationDbm,
+      'installationPhotoUrl': installationPhotoUrl,
+      'reportSubmittedAt': reportSubmittedAt?.toIso8601String(),
+      'adminFeedback': adminFeedback,
+      'needsRevision': needsRevision,
+      'completedAt': completedAt?.toIso8601String(),
+    };
+  }
+
+  // ========== DATE PARSERS ==========
+  
   static DateTime? _parseDateTime(dynamic value) {
     if (value == null) return null;
     if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
     if (value is String) return DateTime.tryParse(value);
     if (value is int) return DateTime.fromMillisecondsSinceEpoch(value);
+    return null;
+  }
+
+  static DateTime? _parseApiDateTime(dynamic value) {
+    if (value == null) return null;
+    if (value is DateTime) return value;
+    if (value is Timestamp) return value.toDate();
+    if (value is int) return DateTime.fromMillisecondsSinceEpoch(value);
+    
+    if (value is String) {
+      final trimmed = value.trim();
+      if (trimmed.isEmpty) return null;
+      
+      if (trimmed.startsWith('0001-01-01')) return null;
+      
+      final isoDate = DateTime.tryParse(trimmed);
+      if (isoDate != null) return isoDate.toLocal();
+      
+      try {
+        final parts = trimmed.split(' ');
+        if (parts.length == 2) {
+          final dateParts = parts[0].split('-');
+          final timeParts = parts[1].split(':');
+          if (dateParts.length == 3 && timeParts.isNotEmpty) {
+            return DateTime(
+              int.parse(dateParts[0]),
+              int.parse(dateParts[1]),
+              int.parse(dateParts[2]),
+              int.parse(timeParts[0]),
+              timeParts.length > 1 ? int.parse(timeParts[1]) : 0,
+              timeParts.length > 2 ? int.parse(timeParts[2].split('.')[0]) : 0,
+            );
+          }
+        }
+        if (parts.length == 1 && parts[0].contains('-')) {
+          final dateParts = parts[0].split('-');
+          if (dateParts.length == 3) {
+            return DateTime(
+              int.parse(dateParts[0]),
+              int.parse(dateParts[1]),
+              int.parse(dateParts[2]),
+            );
+          }
+        }
+      } catch (_) {}
+    }
     return null;
   }
 }
