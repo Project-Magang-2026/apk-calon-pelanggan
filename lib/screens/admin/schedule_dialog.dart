@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../models/customer_model.dart';
+import '../../services/api_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
 
@@ -34,13 +35,11 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
   final TextEditingController _slotController = TextEditingController();
   String _selectedTechnician = 'Tim Alpha (Budi & Doni)';
   final TextEditingController _notesController = TextEditingController();
-  bool _isSubmitting = false;
 
-  final Map<String, int> _packagePrices = {
-    '30 Mbps Hemat Rumah': 225000,
-    '50 Mbps Super Cepat': 320000,
-    '100 Mbps Pro Gamer/Bisnis': 499000,
-  };
+  // Diisi dinamis dari paket pelanggan di web + API server (tanpa hardcode)
+  final Map<String, int> _packagePrices = {};
+  bool _isLoadingPackages = true;
+  bool _isSubmitting = false;
 
   final List<String> _paymentMethods = [
     'Transfer Bank (BCA/Mandiri)',
@@ -61,12 +60,14 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
   @override
   void initState() {
     super.initState();
-    if (_packagePrices.containsKey(widget.customer.selectedPackage)) {
-      _selectedPackage = widget.customer.selectedPackage;
-    } else {
-      _selectedPackage = '50 Mbps Super Cepat';
-    }
+    _selectedPackage = widget.customer.selectedPackage.trim();
     _packagePrice = widget.customer.packagePrice;
+
+    // Masukkan paket bawaan yang dipilih pelanggan dari website terlebih dahulu
+    if (_selectedPackage.isNotEmpty) {
+      _packagePrices[_selectedPackage] = _packagePrice;
+    }
+
     _isPackageVerified = widget.customer.isPackageVerified;
     _paymentStatus = widget.customer.paymentStatus;
 
@@ -84,6 +85,39 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
     if (widget.customer.adminNotes != null) {
       _notesController.text = widget.customer.adminNotes!;
     }
+
+    _loadPackagesFromWebsite();
+  }
+
+  Future<void> _loadPackagesFromWebsite() async {
+    final serverPackages = await ApiService.fetchPackages();
+    if (!mounted) return;
+
+    setState(() {
+      if (serverPackages.isNotEmpty) {
+        // Sinkronkan harga jika paket pelanggan ada di daftar website
+        if (_selectedPackage.isNotEmpty &&
+            serverPackages.containsKey(_selectedPackage)) {
+          _packagePrice = serverPackages[_selectedPackage]!;
+        }
+
+        // Gabungkan daftar resmi website dengan paket pelanggan (mencegah error dropdown)
+        final Map<String, int> merged = {...serverPackages};
+        if (_selectedPackage.isNotEmpty && !merged.containsKey(_selectedPackage)) {
+          merged[_selectedPackage] = _packagePrice;
+        }
+
+        _packagePrices
+          ..clear()
+          ..addAll(merged);
+
+        if (_selectedPackage.isEmpty && _packagePrices.isNotEmpty) {
+          _selectedPackage = _packagePrices.keys.first;
+          _packagePrice = _packagePrices[_selectedPackage]!;
+        }
+      }
+      _isLoadingPackages = false;
+    });
   }
 
   @override
@@ -166,9 +200,20 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
 
                 // ================= MODE 1: ADMIN VERIFY =================
                 if (widget.mode == ScheduleDialogMode.adminVerify) ...[
-                  _buildSectionTitle(
-                    'Verifikasi Data & Paket Internet',
-                    Icons.wifi_tethering,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _buildSectionTitle(
+                        'Verifikasi Data & Paket Internet',
+                        Icons.wifi_tethering,
+                      ),
+                      if (_isLoadingPackages)
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 6),
                   Container(
@@ -180,37 +225,47 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                     ),
                     child: Column(
                       children: [
-                        DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: _selectedPackage,
-                          decoration: const InputDecoration(
-                            labelText: 'Paket Terpilih',
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            border: OutlineInputBorder(),
-                          ),
-                          items: _packagePrices.keys.map((pkg) {
-                            return DropdownMenuItem(
-                              value: pkg,
-                              child: Text(
-                                '$pkg - Rp ${_packagePrices[pkg]}',
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12),
+                        if (_packagePrices.isNotEmpty)
+                          DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: _selectedPackage,
+                            decoration: const InputDecoration(
+                              labelText: 'Paket Internet (Sinkron Website)',
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
                               ),
-                            );
-                          }).toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              setState(() {
-                                _selectedPackage = val;
-                                _packagePrice =
-                                    _packagePrices[val] ?? _packagePrice;
-                              });
-                            }
-                          },
-                        ),
+                              border: OutlineInputBorder(),
+                            ),
+                            items: _packagePrices.keys.map((pkg) {
+                              final price = _packagePrices[pkg] ?? 0;
+                              return DropdownMenuItem(
+                                value: pkg,
+                                child: Text(
+                                  price > 0 ? '$pkg - Rp $price' : pkg,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              );
+                            }).toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() {
+                                  _selectedPackage = val;
+                                  _packagePrice =
+                                      _packagePrices[val] ?? _packagePrice;
+                                });
+                              }
+                            },
+                          )
+                        else
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              'Memuat daftar paket dari website...',
+                              style: TextStyle(fontSize: 12, color: Colors.grey),
+                            ),
+                          ),
                         const SizedBox(height: 6),
                         CheckboxListTile(
                           dense: true,
