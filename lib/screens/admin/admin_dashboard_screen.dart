@@ -735,57 +735,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             ),
             const Divider(height: 18),
 
-            // Footer Card
+            // Footer Card (Tanpa ODP)
             Row(
+              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: customer.distanceToOdpMeter <= 150
-                          ? const Color(0xFFF0FDF4)
-                          : const Color(0xFFFFFBEB),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: customer.distanceToOdpMeter <= 150
-                            ? const Color(0xFFBBF7D0)
-                            : const Color(0xFFFDE68A),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.settings_input_antenna_rounded,
-                          size: 13,
-                          color: customer.distanceToOdpMeter <= 150
-                              ? const Color(0xFF16A34A)
-                              : const Color(0xFFD97706),
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            '${customer.nearestOdpCode} • ${customer.distanceToOdpMeter.toStringAsFixed(0)}m',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: customer.distanceToOdpMeter <= 150
-                                  ? const Color(0xFF16A34A)
-                                  : const Color(0xFFD97706),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-
-                // Tahap 2: Admin Hubungi & Approve
                 if (customer.status == CustomerStatus.menungguJadwal &&
                     !isApproved) ...[
                   OutlinedButton(
@@ -793,7 +746,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       foregroundColor: const Color(0xFF15803D),
                       side: const BorderSide(color: Color(0xFF86EFAC)),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
+                        horizontal: 10,
                         vertical: 8,
                       ),
                       visualDensity: VisualDensity.compact,
@@ -802,16 +755,29 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       ),
                     ),
                     onPressed: () => _contactCustomer(customer),
-                    child: const Icon(Icons.phone_in_talk_rounded, size: 15),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.phone_in_talk_rounded, size: 14),
+                        SizedBox(width: 4),
+                        Text(
+                          'Hubungi',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppConstants.primaryColor,
                       foregroundColor: Colors.white,
                       elevation: 1,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
+                        horizontal: 12,
                         vertical: 8,
                       ),
                       shape: RoundedRectangleBorder(
@@ -819,7 +785,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       ),
                       visualDensity: VisualDensity.compact,
                     ),
-                    icon: const Icon(Icons.check_circle_outline, size: 13),
+                    icon: const Icon(Icons.check_circle_outline, size: 14),
                     label: const Text(
                       'Approve',
                       style: TextStyle(
@@ -841,8 +807,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     isApproved)
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
+                      horizontal: 10,
+                      vertical: 5,
                     ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFE0F2FE),
@@ -851,7 +817,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     child: const Text(
                       'Menunggu Jadwal Leader',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         color: Color(0xFF0284C7),
                         fontWeight: FontWeight.bold,
                       ),
@@ -864,7 +830,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       Text(
                         customer.assignedTechnician ?? '-',
                         style: const TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.bold,
                           color: Color(0xFF0077B6),
                         ),
@@ -882,8 +848,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 else if (customer.status == CustomerStatus.progresInstalasi)
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
+                      horizontal: 10,
+                      vertical: 5,
                     ),
                     decoration: BoxDecoration(
                       color: const Color(0xFF9D4EDD).withValues(alpha: 0.1),
@@ -892,7 +858,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     child: Text(
                       'Dipasang: ${customer.assignedTechnician ?? "Teknisi"}',
                       style: const TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         color: Color(0xFF9D4EDD),
                         fontWeight: FontWeight.w600,
                       ),
@@ -901,8 +867,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 else if (customer.status == CustomerStatus.menungguVerifikasi)
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
+                      horizontal: 10,
+                      vertical: 5,
                     ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFEF3C7),
@@ -911,13 +877,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     child: const Text(
                       'Dicek SOP oleh Leader',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         color: Color(0xFFB45309),
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   )
-                // Tahap 6: Admin Proses Pembayaran di Akhir
                 else if (customer.status == CustomerStatus.selesai && !isPaid)
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
@@ -925,7 +890,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       foregroundColor: Colors.white,
                       elevation: 1,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
+                        horizontal: 12,
                         vertical: 8,
                       ),
                       shape: RoundedRectangleBorder(
@@ -933,7 +898,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       ),
                       visualDensity: VisualDensity.compact,
                     ),
-                    icon: const Icon(Icons.payments_rounded, size: 13),
+                    icon: const Icon(Icons.payments_rounded, size: 14),
                     label: const Text(
                       'Proses Bayar',
                       style: TextStyle(
@@ -957,14 +922,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     children: [
                       const Icon(
                         Icons.verified_rounded,
-                        size: 14,
+                        size: 15,
                         color: Color(0xFF16A34A),
                       ),
                       const SizedBox(width: 4),
                       Text(
                         'Lunas • ${customer.opticalAttenuationDbm ?? 0} dBm',
                         style: const TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.bold,
                           color: Color(0xFF16A34A),
                         ),

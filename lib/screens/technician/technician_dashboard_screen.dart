@@ -664,53 +664,40 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
             ),
             const SizedBox(height: 8),
 
-            // ODP & Catatan Leader
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.router_rounded,
-                        size: 14,
-                        color: Color(0xFF0077B6),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Titik Sambung: ${job.nearestOdpCode} (~${job.distanceToOdpMeter.toStringAsFixed(0)} meter)',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF0077B6),
-                          ),
-                          overflow: TextOverflow.ellipsis,
+            // Catatan Leader (tampil hanya jika diisi)
+            if (job.adminNotes != null && job.adminNotes!.trim().isNotEmpty) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.sticky_note_2_outlined,
+                      size: 14,
+                      color: Color(0xFF0077B6),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Catatan Leader: ${job.adminNotes}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey.shade800,
+                          fontStyle: FontStyle.italic,
                         ),
-                      ),
-                    ],
-                  ),
-                  if (job.adminNotes != null && job.adminNotes!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Catatan Leader: ${job.adminNotes}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.grey.shade800,
-                        fontStyle: FontStyle.italic,
                       ),
                     ),
                   ],
-                ],
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
+              const SizedBox(height: 12),
+            ],
 
             if (isRevision) ...[
               Container(

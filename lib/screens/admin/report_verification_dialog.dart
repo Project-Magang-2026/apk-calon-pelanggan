@@ -223,7 +223,7 @@ class _ReportVerificationDialogState extends State<ReportVerificationDialog> {
                 ),
                 const Divider(height: 20),
 
-                // Detail Teknis dari Teknisi
+                // Detail Teknis dari Teknisi (Tanpa Port ODP)
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
@@ -238,8 +238,6 @@ class _ReportVerificationDialogState extends State<ReportVerificationDialog> {
                       _infoRow('Tim Teknisi', c.assignedTechnician ?? '-'),
                       const SizedBox(height: 6),
                       _infoRow('SN Modem / ONT', c.modemSerialNumber ?? '-'),
-                      const SizedBox(height: 6),
-                      _infoRow('Port ODP', c.odpPortUsed ?? '-'),
                       const SizedBox(height: 6),
                       _infoRow(
                         'Redaman OPM',

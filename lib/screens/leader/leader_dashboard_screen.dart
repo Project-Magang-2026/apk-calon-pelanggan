@@ -104,7 +104,6 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen>
     return AnimatedBuilder(
       animation: _repository,
       builder: (context, _) {
-        // Data yang sudah di-Approve Admin (isPackageVerified == true) masuk ke Leader
         final listSiapJadwal = _repository
             .getCustomersByStatus(CustomerStatus.menungguJadwal)
             .where((c) => c.isPackageVerified)
@@ -279,19 +278,8 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen>
             ),
             const Divider(height: 18),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                Expanded(
-                  child: Text(
-                    '${customer.nearestOdpCode} • ${customer.distanceToOdpMeter.toStringAsFixed(0)}m',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF16A34A),
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
                 if (customer.status == CustomerStatus.menungguJadwal)
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
