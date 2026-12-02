@@ -4,28 +4,41 @@ import 'package:http/http.dart' as http;
 import '../models/customer_model.dart';
 
 class ApiService {
-  // GANTI DENGAN URL BACKEND GO ANDA YANG SUDAH DEPLOY
   static const String baseUrl = "https://revisi-project.onrender.com";
-  static const Duration _timeout = Duration(seconds: 15);
+
+  // Samakan dengan ADMIN_API_KEY di Render (atau kirim via --dart-define=ADMIN_API_KEY=...)
+  static const String apiKey = String.fromEnvironment(
+    'ADMIN_API_KEY',
+    defaultValue: 'change-this-in-production-32chars!',
+  );
+
+  static const Duration _timeout = Duration(seconds: 20);
+
+  static Map<String, String> _headers({bool isJson = false}) {
+    return {
+      'Accept': 'application/json',
+      'X-API-Key': apiKey,
+      if (isJson) 'Content-Type': 'application/json',
+    };
+  }
 
   static Future<List<CustomerModel>> fetchAllCustomers() async {
     try {
       final response = await http
           .get(
             Uri.parse('$baseUrl/api/admin/customers'),
-            headers: {'Accept': 'application/json'},
+            headers: _headers(),
           )
           .timeout(_timeout);
-      
+
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        
-        // Backend Go return: {"success": true, "data": [...], "count": ...}
+
         final bool isSuccess = data['success'] ?? false;
         if (!isSuccess) {
           throw Exception(data['error'] ?? 'Response tidak valid dari server');
         }
-        
+
         final List<dynamic> list = data['data'] ?? [];
         return list.map((json) => CustomerModel.fromJson(json)).toList();
       }
@@ -42,7 +55,7 @@ class ApiService {
       final response = await http
           .get(
             Uri.parse('$baseUrl/api/admin/customers/$id'),
-            headers: {'Accept': 'application/json'},
+            headers: _headers(),
           )
           .timeout(_timeout);
 
@@ -65,7 +78,7 @@ class ApiService {
       final response = await http
           .get(
             Uri.parse('$baseUrl/api/technician/jobs/$encodedName'),
-            headers: {'Accept': 'application/json'},
+            headers: _headers(),
           )
           .timeout(_timeout);
 
@@ -96,7 +109,7 @@ class ApiService {
       final response = await http
           .put(
             Uri.parse('$baseUrl/api/admin/customers/$customerId/verify-payment'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _headers(isJson: true),
             body: jsonEncode({
               'paymentStatus': paymentStatus,
               'paymentMethod': paymentMethod,
@@ -114,7 +127,7 @@ class ApiService {
     }
   }
 
-  /// Admin: Jadwalkan teknisi & assign
+  /// Admin: Jadwalkan teknisi & assign (format scheduledDate: YYYY-MM-DD)
   static Future<bool> scheduleTechnician({
     required String customerId,
     required String scheduledDate,
@@ -126,7 +139,7 @@ class ApiService {
       final response = await http
           .put(
             Uri.parse('$baseUrl/api/admin/customers/$customerId/schedule'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _headers(isJson: true),
             body: jsonEncode({
               'scheduledDate': scheduledDate,
               'scheduledTimeSlot': scheduledTimeSlot,
@@ -152,7 +165,7 @@ class ApiService {
       final response = await http
           .put(
             Uri.parse('$baseUrl/api/admin/customers/$customerId/approve'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _headers(isJson: true),
             body: jsonEncode({
               'adminFeedback': adminFeedback ?? 'Laporan disetujui.',
             }),
@@ -176,7 +189,7 @@ class ApiService {
           .put(
             Uri.parse(
                 '$baseUrl/api/admin/customers/$customerId/request-revision'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _headers(isJson: true),
             body: jsonEncode({
               'revisionReason': revisionReason,
             }),
@@ -198,7 +211,7 @@ class ApiService {
       final response = await http
           .put(
             Uri.parse('$baseUrl/api/technician/jobs/$customerId/start'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _headers(isJson: true),
           )
           .timeout(_timeout);
 
@@ -209,7 +222,7 @@ class ApiService {
     }
   }
 
-  /// Teknisi: Submit laporan hasil instalasi
+  /// Teknisi: Submit laporan hasil instalasi (redaman wajib -25.5 s/d -14.0 dBm)
   static Future<bool> submitTechnicianReport({
     required String customerId,
     required String modemSerialNumber,
@@ -222,7 +235,7 @@ class ApiService {
           .put(
             Uri.parse(
                 '$baseUrl/api/technician/jobs/$customerId/submit-report'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _headers(isJson: true),
             body: jsonEncode({
               'modemSerialNumber': modemSerialNumber,
               'odpPortUsed': odpPortUsed,
@@ -246,7 +259,7 @@ class ApiService {
     try {
       final response = await http
           .get(Uri.parse('$baseUrl/health'))
-          .timeout(const Duration(seconds: 5));
+          .timeout(const Duration(seconds: 10));
       return response.statusCode == 200;
     } catch (e) {
       return false;
