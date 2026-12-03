@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../services/storage_service.dart';
 import '../../models/customer_model.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
@@ -21,6 +22,9 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
   final TextEditingController _attenuationController = TextEditingController();
   final TextEditingController _snController = TextEditingController();
   final ImagePicker _picker = ImagePicker();
+  final TextEditingController _attenuationController = TextEditingController();
+  final TextEditingController _snController = TextEditingController();
+  final TextEditingController _odpPortController = TextEditingController();
 
   XFile? _pickedPhoto;
   double? _attenuationValue;
@@ -36,17 +40,24 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
     }
 
     if (widget.customer.modemSerialNumber != null &&
-        widget.customer.modemSerialNumber!.trim().isNotEmpty) {
-      _snController.text = widget.customer.modemSerialNumber!.trim();
-    }
+    widget.customer.modemSerialNumber!.trim().isNotEmpty) {
+  _snController.text = widget.customer.modemSerialNumber!.trim();
+}
+
+if (widget.customer.odpPortUsed != null &&
+    widget.customer.odpPortUsed!.trim().isNotEmpty &&
+    widget.customer.odpPortUsed!.trim() != '-') {
+  _odpPortController.text = widget.customer.odpPortUsed!.trim();
+}
   }
 
   @override
-  void dispose() {
-    _attenuationController.dispose();
-    _snController.dispose();
-    super.dispose();
-  }
+void dispose() {
+  _attenuationController.dispose();
+  _snController.dispose();
+  _odpPortController.dispose();
+  super.dispose();
+}
 
   bool get _hasAttenuationInput =>
       _attenuationController.text.trim().isNotEmpty;
@@ -154,41 +165,84 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
       return;
     }
 
-    if (_snController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppConstants.statusWarning,
-          content: Text('Serial Number (SN) Modem wajib diisi.'),
-        ),
-      );
-      return;
-    }
+   if (_snController.text.trim().isEmpty) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      backgroundColor: AppConstants.statusWarning,
+      content: Text('Serial Number (SN) Modem wajib diisi.'),
+    ),
+  );
+
+  return;
+}
+
+if (_odpPortController.text.trim().isEmpty ||
+    _odpPortController.text.trim() == '-') {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      backgroundColor: AppConstants.statusWarning,
+      content: Text('ODP / Port wajib diisi dengan benar.'),
+    ),
+  );
+
+  return;
+}
 
     if (!_isAcceptable || _attenuationValue == null) return;
 
     setState(() => _isSubmitting = true);
 
-    final encoded = await _encodeCompactPhoto(_pickedPhoto!);
-    if (encoded.dataUri == null) {
-      if (!mounted) return;
-      setState(() => _isSubmitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppConstants.brandRed,
-          content: Text(encoded.error ?? 'Gagal memproses foto.'),
-          duration: const Duration(seconds: 5),
-        ),
-      );
-      return;
-    }
+    try {
+  final photoUrl = await StorageService.uploadInstallationPhoto(
+    _pickedPhoto!,
+    widget.customer.id,
+  );
 
-    final result = await CustomerRepository().submitTechnicianReport(
-      customerId: widget.customer.id,
-      modemSerialNumber: _snController.text.trim(),
-      odpPortUsed: '-',
-      opticalAttenuationDbm: _attenuationValue!,
-      installationPhotoUrl: encoded.dataUri!,
+  final result = await CustomerRepository().submitTechnicianReport(
+    customerId: widget.customer.id,
+    modemSerialNumber: _snController.text.trim(),
+    odpPortUsed: _odpPortController.text.trim(),
+    opticalAttenuationDbm: _attenuationValue!,
+    installationPhotoUrl: photoUrl,
+  );
+
+  if (!mounted) return;
+
+  setState(() => _isSubmitting = false);
+
+  if (result.success) {
+    Navigator.pop(context);
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        backgroundColor: AppConstants.statusSuccess,
+        content: Text('Laporan terkirim! Menunggu verifikasi Leader.'),
+      ),
     );
+  } else {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppConstants.brandRed,
+        content: Text(
+          result.error ?? 'Gagal mengirim laporan ke server. Coba lagi.',
+        ),
+        duration: const Duration(seconds: 6),
+      ),
+    );
+  }
+} catch (e) {
+  if (!mounted) return;
+
+  setState(() => _isSubmitting = false);
+
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      backgroundColor: AppConstants.brandRed,
+      content: Text('Gagal upload foto: $e'),
+      duration: const Duration(seconds: 6),
+    ),
+  );
+}
 
     if (!mounted) return;
     setState(() => _isSubmitting = false);
@@ -507,6 +561,34 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
               ),
             ),
             const SizedBox(height: 16),
+
+const Text(
+  'ODP / Port yang Digunakan',
+  style: TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w600,
+    color: AppConstants.textPrimary,
+  ),
+),
+
+const SizedBox(height: 6),
+
+TextField(
+  controller: _odpPortController,
+  style: const TextStyle(
+    fontSize: 14,
+    fontWeight: FontWeight.w600,
+    color: AppConstants.textPrimary,
+  ),
+  decoration: const InputDecoration(
+    hintText: 'Contoh: ODP-MMD-PST-01 / Port 3',
+    prefixIcon: Icon(
+      Icons.settings_ethernet_outlined,
+      size: 20,
+      color: AppConstants.textSecondary,
+    ),
+  ),
+),
 
             // ==================== 3. FOTO BUKTI PEMASANGAN ====================
             Text(
