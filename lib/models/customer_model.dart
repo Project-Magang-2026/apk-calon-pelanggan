@@ -55,12 +55,13 @@ class CustomerModel {
   bool needsRevision;
   DateTime? completedAt;
 
-  CustomerModel({
+CustomerModel({
     required this.id,
     required this.registrationCode,
     required this.fullName,
     required this.phoneNumber,
     required this.address,
+    this.selectedPackageId = '',
     required this.selectedPackage,
     required this.latitude,
     required this.longitude,
