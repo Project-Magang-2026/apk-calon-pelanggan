@@ -145,34 +145,38 @@ class CustomerRepository extends ChangeNotifier {
   /// Admin: Ganti paket pelanggan berdasarkan nama paket.
   /// Harga diambil otomatis dari daftar paket yang sudah dimuat.
   Future<bool> updateCustomerPackage(
-    String customerId,
-    String newPackageName,
-  ) async {
-    CustomerModel? customer;
-    for (final c in _customers) {
-      if (c.id == customerId) {
-        customer = c;
-        break;
-      }
-    }
-    if (customer == null) return false;
+  String customerId,
+  String newPackageId,
+) async {
+  CustomerModel? customer;
 
-    if (_packages.isEmpty) await fetchPackages();
-    PackageModel? pkg;
-    for (final p in _packages) {
-      if (p.name == newPackageName) {
-        pkg = p;
-        break;
-      }
+  for (final c in _customers) {
+    if (c.id == customerId) {
+      customer = c;
+      break;
     }
-    if (pkg == null) return false;
-
-    return changeCustomerPackage(
-      customer: customer,
-      newPackage: pkg.name,
-      newPrice: pkg.price,
-    );
   }
+
+  if (customer == null) return false;
+
+  if (_packages.isEmpty) await fetchPackages();
+
+  PackageModel? pkg;
+
+  for (final p in _packages) {
+    if (p.id == newPackageId) {
+      pkg = p;
+      break;
+    }
+  }
+
+  if (pkg == null) return false;
+
+  return changeCustomerPackage(
+    customer: customer,
+    newPackageId: pkg.id,
+  );
+}
 
   /// Leader: Assign teknisi & jadwal (alias dari [scheduleAndAssignTechnician]).
   Future<bool> assignTechnician({
@@ -285,44 +289,41 @@ class CustomerRepository extends ChangeNotifier {
   // ==================== WORKFLOW METHODS (PANGGIL API) ====================
 
   /// Admin: Ganti paket pelanggan kapan saja sebelum lunas tanpa mengubah status lain
-  Future<bool> changeCustomerPackage({
-    required CustomerModel customer,
-    required String newPackage,
-    required int newPrice,
-  }) async {
-    return verifyPackageAndPayment(
-      customerId: customer.id,
-      isPackageVerified: customer.isPackageVerified,
-      paymentStatus: customer.paymentStatus,
-      paymentMethod: customer.paymentMethod,
-      updatedPackage: newPackage,
-      updatedPrice: newPrice,
-    );
-  }
+Future<bool> changeCustomerPackage({
+  required CustomerModel customer,
+  required String newPackageId,
+}) async {
+  return verifyPackageAndPayment(
+    customerId: customer.id,
+    isPackageVerified: customer.isPackageVerified,
+    paymentStatus: customer.paymentStatus,
+    paymentMethod: customer.paymentMethod,
+    updatedPackageId: newPackageId,
+  );
+}
 
   /// Admin: Approve pendaftaran awal ATAU update status pembayaran di tahap akhir
-  Future<bool> verifyPackageAndPayment({
-    required String customerId,
-    required bool isPackageVerified,
-    required PaymentStatus paymentStatus,
-    String? updatedPackage,
-    int? updatedPrice,
-    String? paymentMethod,
-  }) async {
-    final success = await ApiService.verifyPayment(
-      customerId: customerId,
-      paymentStatus: paymentStatus.name,
-      isPackageVerified: isPackageVerified,
-      paymentMethod: paymentMethod,
-      updatedPackage: updatedPackage,
-      updatedPrice: updatedPrice,
-    );
+ Future<bool> verifyPackageAndPayment({
+  required String customerId,
+  required bool isPackageVerified,
+  required PaymentStatus paymentStatus,
+  String? updatedPackageId,
+  String? paymentMethod,
+}) async {
+  final success = await ApiService.verifyPayment(
+    customerId: customerId,
+    paymentStatus: paymentStatus.name,
+    isPackageVerified: isPackageVerified,
+    paymentMethod: paymentMethod,
+    updatedPackageId: updatedPackageId,
+  );
 
-    if (success) {
-      await fetchAllCustomers();
-    }
-    return success;
+  if (success) {
+    await fetchAllCustomers();
   }
+
+  return success;
+}
 
   /// Leader: Jadwalkan & assign teknisi (tanpa perlu menunggu lunas)
   Future<bool> scheduleAndAssignTechnician({
