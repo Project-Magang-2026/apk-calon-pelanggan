@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import '../utils/constants.dart';
 import 'admin/admin_dashboard_screen.dart';
+import 'auth/login_screen.dart';
+import 'leader/leader_dashboard_screen.dart';
+import 'settings_screen.dart';
 import 'technician/technician_dashboard_screen.dart';
 
 class HomeRoleSelectorScreen extends StatefulWidget {
@@ -13,7 +16,7 @@ class HomeRoleSelectorScreen extends StatefulWidget {
 class _HomeRoleSelectorScreenState extends State<HomeRoleSelectorScreen> {
   String _selectedTechnicianTeam = 'Tim Alpha (Budi & Doni)';
 
-  final List<String> _technicianTeams = [
+  final List<String> _technicianTeams = const [
     'Tim Alpha (Budi & Doni)',
     'Tim Beta (Agus & Rian)',
     'Tim Gamma (Eko & Fajar)',
@@ -22,191 +25,296 @@ class _HomeRoleSelectorScreenState extends State<HomeRoleSelectorScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF0F4F8),
+      backgroundColor: AppConstants.canvasBackground,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
+              constraints: const BoxConstraints(maxWidth: 460),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Logo & Brand Header
-                  Container(
-                    width: 76,
-                    height: 76,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [AppConstants.primaryColor, AppConstants.secondaryColor],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+                  // Baris Atas: Label Perusahaan & Tombol Pengaturan Server
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppConstants.surfacePrimary,
+                          borderRadius:
+                              BorderRadius.circular(AppStyle.radiusPill),
+                          border: Border.all(
+                            color: AppConstants.hairlineBorder,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: const BoxDecoration(
+                                color: AppConstants.brandRed,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const Text(
+                              'FTTH FIELD OPERATIONS',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.5,
+                                color: AppConstants.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      borderRadius: BorderRadius.circular(22),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppConstants.primaryColor.withValues(alpha: 0.3),
-                          blurRadius: 18,
-                          offset: const Offset(0, 8),
+                      Material(
+                        color: AppConstants.surfacePrimary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(AppStyle.radiusControl),
+                          side: const BorderSide(
+                            color: AppConstants.hairlineBorder,
+                          ),
+                        ),
+                        child: InkWell(
+                          borderRadius:
+                              BorderRadius.circular(AppStyle.radiusControl),
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const SettingsScreen(),
+                              ),
+                            );
+                          },
+                          child: const SizedBox(
+                            width: 40,
+                            height: 40,
+                            child: Icon(
+                              Icons.tune_rounded,
+                              size: 19,
+                              color: AppConstants.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 28),
+
+                  // Header Logo Mi-Media
+                  Center(
+                    child: Column(
+                      children: [
+                        Image.asset(
+                          'assets/images/logo_mimedia.png',
+                          height: 66,
+                          fit: BoxFit.contain,
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Sistem Monitoring & Instalasi Pelanggan',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: AppConstants.textSecondary,
+                            letterSpacing: -0.1,
+                          ),
                         ),
                       ],
                     ),
-                    child: const Icon(Icons.cell_tower_rounded, color: Colors.white, size: 40),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 28),
 
-                  const Text(
-                    AppConstants.appName,
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF1B3B59),
-                      letterSpacing: 0.5,
+                  // Tombol Utama Login Akun Karyawan
+                  SizedBox(
+                    height: 50,
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const LoginScreen(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.lock_outline_rounded, size: 18),
+                      label: const Text('Masuk dengan Akun Karyawan'),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Sistem Monitoring & Operasional Instalasi Pelanggan',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-                  ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 24),
 
-                  // Container Login / Pilih Akses Internal
-                  Card(
-                    elevation: 3,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                    child: Padding(
-                      padding: const EdgeInsets.all(22),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: AppConstants.primaryColor.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(8),
+                  // Section Label Ala iOS Grouped List
+                  const Padding(
+                    padding: EdgeInsets.only(left: 4, bottom: 8),
+                    child: Text(
+                      'AKSES CEPAT PORTAL INTERNAL',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.4,
+                        color: AppConstants.textSecondary,
+                      ),
+                    ),
+                  ),
+
+                  // Kartu Grouped List untuk 3 Role
+                  Container(
+                    decoration: AppStyle.card(radius: AppStyle.radiusCard),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        _buildGroupedRoleRow(
+                          title: 'Admin / Dispatcher',
+                          subtitle: 'Verifikasi pendaftaran, paket & pembayaran',
+                          icon: Icons.admin_panel_settings_outlined,
+                          iconBg: AppConstants.brandNavySoft,
+                          iconColor: AppConstants.brandNavy,
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const AdminDashboardScreen(),
+                              ),
+                            );
+                          },
+                        ),
+                        const Divider(height: 1, indent: 60),
+                        _buildGroupedRoleRow(
+                          title: 'Leader Lapangan',
+                          subtitle: 'Penjadwalan teknisi & verifikasi SOP',
+                          icon: Icons.fact_check_outlined,
+                          iconBg: AppConstants.brandNavySoft,
+                          iconColor: AppConstants.brandNavy,
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const LeaderDashboardScreen(),
+                              ),
+                            );
+                          },
+                        ),
+                        const Divider(height: 1, indent: 60),
+                        _buildGroupedRoleRow(
+                          title: 'Teknisi Lapangan',
+                          subtitle: 'Navigasi lokasi, input redaman OPM & foto',
+                          icon: Icons.engineering_outlined,
+                          iconBg: AppConstants.brandRedSoft,
+                          iconColor: AppConstants.brandRed,
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => TechnicianDashboardScreen(
+                                  technicianName: _selectedTechnicianTeam,
                                 ),
-                                child: const Icon(Icons.lock_person_outlined, color: AppConstants.primaryColor, size: 20),
+                              ),
+                            );
+                          },
+                        ),
+
+                        // Pemilih Tim Teknisi di dalam grup yang sama
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                          decoration: const BoxDecoration(
+                            color: AppConstants.surfaceSecondary,
+                            border: Border(
+                              top: BorderSide(
+                                color: AppConstants.hairlineBorder,
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.groups_outlined,
+                                size: 17,
+                                color: AppConstants.textSecondary,
                               ),
                               const SizedBox(width: 10),
-                              const Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Pilih Akses Pengguna',
-                                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                                  ),
-                                  Text(
-                                    'Khusus Karyawan & Petugas Lapangan',
-                                    style: TextStyle(fontSize: 11, color: Colors.grey),
-                                  ),
-                                ],
+                              const Text(
+                                'Tim Aktif:',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppConstants.textSecondary,
+                                ),
                               ),
-                            ],
-                          ),
-                          const Divider(height: 28),
-
-                          // Pilihan Role 1: Admin / Dispatcher
-                          _buildRoleButton(
-                            title: 'Admin / Dispatcher',
-                            subtitle: 'Monitoring 4 status, validasi pendaftaran web, & atur jadwal.',
-                            icon: Icons.dashboard_customize_rounded,
-                            color: AppConstants.primaryColor,
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (_) => const AdminDashboardScreen()),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 16),
-
-                          // Pilihan Role 2: Teknisi Lapangan
-                          _buildRoleButton(
-                            title: 'Teknisi Lapangan (Field Ops)',
-                            subtitle: 'Monitoring tugas aktif, navigasi Maps, input redaman OPM & foto.',
-                            icon: Icons.engineering_rounded,
-                            color: const Color(0xFF1B3B59),
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => TechnicianDashboardScreen(
-                                    technicianName: _selectedTechnicianTeam,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
                                   ),
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 14),
-
-                          // Dropdown Pemilihan Tim Teknisi
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: Colors.grey.shade50,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: Colors.grey.shade300),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.group_outlined, size: 18, color: Colors.grey),
-                                const SizedBox(width: 10),
-                                const Text(
-                                  'Pilih Akun Tim:',
-                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.black87),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
+                                  decoration: BoxDecoration(
+                                    color: AppConstants.surfacePrimary,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: AppConstants.hairlineBorder,
+                                    ),
+                                  ),
                                   child: DropdownButtonHideUnderline(
                                     child: DropdownButton<String>(
                                       value: _selectedTechnicianTeam,
                                       isDense: true,
                                       isExpanded: true,
-                                      style: const TextStyle(fontSize: 12, color: Colors.black87, fontWeight: FontWeight.bold),
+                                      icon: const Icon(
+                                        Icons.unfold_more_rounded,
+                                        size: 16,
+                                        color: AppConstants.textSecondary,
+                                      ),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppConstants.textPrimary,
+                                      ),
                                       items: _technicianTeams.map((team) {
-                                        return DropdownMenuItem(value: team, child: Text(team, overflow: TextOverflow.ellipsis));
+                                        return DropdownMenuItem(
+                                          value: team,
+                                          child: Text(
+                                            team,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        );
                                       }).toList(),
                                       onChanged: (val) {
                                         if (val != null) {
-                                          setState(() => _selectedTechnicianTeam = val);
+                                          setState(() =>
+                                              _selectedTechnicianTeam = val);
                                         }
                                       },
                                     ),
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-
-                  // Catatan Operasional
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.shade50,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.blue.shade100),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(Icons.info_outline, size: 18, color: AppConstants.primaryColor),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Data calon pelanggan baru secara otomatis masuk ke aplikasi ini setiap kali pelanggan mengisi formulir di website pendaftaran resmi PT Mitra Media Data.',
-                            style: TextStyle(fontSize: 11, color: Colors.blue.shade900, height: 1.4),
+                              ),
+                            ],
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Footer Sinkronisasi
+                  const Text(
+                    'Terhubung otomatis dengan formulir pendaftaran resmi\nPT. Mitra Media Data',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.45,
+                      color: AppConstants.textTertiary,
                     ),
                   ),
                 ],
@@ -218,52 +326,60 @@ class _HomeRoleSelectorScreenState extends State<HomeRoleSelectorScreen> {
     );
   }
 
-  Widget _buildRoleButton({
+  Widget _buildGroupedRoleRow({
     required String title,
     required String subtitle,
     required IconData icon,
-    required Color color,
+    required Color iconBg,
+    required Color iconColor,
     required VoidCallback onTap,
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withValues(alpha: 0.3)),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(10),
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(10),
+                color: iconBg,
+                borderRadius: BorderRadius.circular(9),
               ),
-              child: Icon(icon, color: Colors.white, size: 24),
+              child: Icon(icon, size: 18, color: iconColor),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     title,
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
+                      color: AppConstants.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600, height: 1.2),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppConstants.textSecondary,
+                    ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 6),
-            Icon(Icons.arrow_forward_ios_rounded, size: 14, color: color),
+            const SizedBox(width: 8),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: AppConstants.textTertiary,
+            ),
           ],
         ),
       ),

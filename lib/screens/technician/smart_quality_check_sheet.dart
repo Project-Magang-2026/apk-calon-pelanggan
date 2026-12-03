@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../models/customer_model.dart';
@@ -31,12 +33,12 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
       _attenuationValue = widget.customer.opticalAttenuationDbm;
       _attenuationController.text =
           widget.customer.opticalAttenuationDbm!.toString();
-    } else {
-      _attenuationValue = -21.5;
-      _attenuationController.text = '-21.5';
     }
 
-    _snController.text = widget.customer.modemSerialNumber ?? 'ZTEG-F670L-';
+    if (widget.customer.modemSerialNumber != null &&
+        widget.customer.modemSerialNumber!.trim().isNotEmpty) {
+      _snController.text = widget.customer.modemSerialNumber!.trim();
+    }
   }
 
   @override
@@ -45,6 +47,9 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
     _snController.dispose();
     super.dispose();
   }
+
+  bool get _hasAttenuationInput =>
+      _attenuationController.text.trim().isNotEmpty;
 
   bool get _isAcceptable =>
       _attenuationValue != null &&
@@ -64,8 +69,9 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
     try {
       final photo = await _picker.pickImage(
         source: source,
-        imageQuality: 50,
-        maxWidth: 800,
+        imageQuality: 40,
+        maxWidth: 640,
+        maxHeight: 640,
       );
       if (photo != null) {
         setState(() => _pickedPhoto = photo);
@@ -74,14 +80,62 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
+          backgroundColor: AppConstants.brandRed,
           content: Text(
             source == ImageSource.camera
                 ? 'Gagal membuka kamera. Pastikan izin kamera aktif.'
                 : 'Gagal membuka galeri. Pastikan izin penyimpanan aktif.',
           ),
-          backgroundColor: Colors.redAccent,
         ),
       );
+    }
+  }
+
+  Future<({String? dataUri, String? error})> _encodeCompactPhoto(
+    XFile photo,
+  ) async {
+    try {
+      Uint8List bytes = await photo.readAsBytes();
+      final bool isPng = bytes.length >= 4 &&
+          bytes[0] == 0x89 &&
+          bytes[1] == 0x50 &&
+          bytes[2] == 0x4E &&
+          bytes[3] == 0x47;
+      String mimeType = isPng ? 'image/png' : 'image/jpeg';
+
+      if (bytes.lengthInBytes > 220 * 1024) {
+        final codec = await ui.instantiateImageCodec(
+          bytes,
+          targetWidth: 480,
+        );
+        final frame = await codec.getNextFrame();
+        final byteData = await frame.image.toByteData(
+          format: ui.ImageByteFormat.png,
+        );
+        frame.image.dispose();
+        codec.dispose();
+
+        if (byteData != null) {
+          bytes = byteData.buffer.asUint8List();
+          mimeType = 'image/png';
+        }
+      }
+
+      final base64Str = base64Encode(bytes);
+      if (base64Str.length > 750000) {
+        return (
+          dataUri: null,
+          error:
+              'Ukuran foto terlalu besar (${(base64Str.length / 1024).round()} KB). Ambil foto langsung dari kamera.',
+        );
+      }
+
+      return (
+        dataUri: 'data:$mimeType;base64,$base64Str',
+        error: null,
+      );
+    } catch (e) {
+      return (dataUri: null, error: 'Gagal memproses file foto: $e');
     }
   }
 
@@ -89,12 +143,12 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
     if (_pickedPhoto == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
+          backgroundColor: AppConstants.brandRed,
           content: Text(
             widget.customer.needsRevision
                 ? 'Wajib melampirkan foto bukti perbaikan baru sebelum mengirim!'
                 : 'Wajib melampirkan foto bukti pemasangan sebelum mengirim!',
           ),
-          backgroundColor: Colors.redAccent,
         ),
       );
       return;
@@ -103,8 +157,8 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
     if (_snController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
+          backgroundColor: AppConstants.statusWarning,
           content: Text('Serial Number (SN) Modem wajib diisi.'),
-          backgroundColor: Colors.orange,
         ),
       );
       return;
@@ -114,33 +168,47 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
 
     setState(() => _isSubmitting = true);
 
-    final bytes = await _pickedPhoto!.readAsBytes();
-    final base64Photo = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+    final encoded = await _encodeCompactPhoto(_pickedPhoto!);
+    if (encoded.dataUri == null) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppConstants.brandRed,
+          content: Text(encoded.error ?? 'Gagal memproses foto.'),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+      return;
+    }
 
-    final ok = await CustomerRepository().submitTechnicianReport(
+    final result = await CustomerRepository().submitTechnicianReport(
       customerId: widget.customer.id,
       modemSerialNumber: _snController.text.trim(),
       odpPortUsed: '-',
       opticalAttenuationDbm: _attenuationValue!,
-      installationPhotoUrl: base64Photo,
+      installationPhotoUrl: encoded.dataUri!,
     );
 
     if (!mounted) return;
     setState(() => _isSubmitting = false);
 
-    if (ok) {
+    if (result.success) {
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
+          backgroundColor: AppConstants.statusSuccess,
           content: Text('Laporan terkirim! Menunggu verifikasi Leader.'),
-          backgroundColor: Colors.green,
         ),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Gagal mengirim laporan ke server. Coba lagi.'),
-          backgroundColor: Colors.redAccent,
+        SnackBar(
+          backgroundColor: AppConstants.brandRed,
+          content: Text(
+            result.error ?? 'Gagal mengirim laporan ke server. Coba lagi.',
+          ),
+          duration: const Duration(seconds: 6),
         ),
       );
     }
@@ -150,11 +218,30 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
+    // Warna status redaman: netral saat kosong, hijau/merah setelah diisi
+    final Color opmBorderColor = !_hasAttenuationInput
+        ? AppConstants.hairlineBorder
+        : _isAcceptable
+            ? AppConstants.statusSuccess.withValues(alpha: 0.45)
+            : AppConstants.brandRed.withValues(alpha: 0.5);
+
+    final Color opmBgColor = !_hasAttenuationInput
+        ? AppConstants.surfaceSecondary
+        : _isAcceptable
+            ? AppConstants.statusSuccessBg.withValues(alpha: 0.45)
+            : AppConstants.brandRedSoft;
+
+    final Color opmValueColor = !_hasAttenuationInput
+        ? AppConstants.textPrimary
+        : _isAcceptable
+            ? AppConstants.statusSuccess
+            : AppConstants.brandRed;
+
     return Padding(
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
-        top: 14,
+        top: 12,
         bottom: bottomInset + 20,
       ),
       child: SingleChildScrollView(
@@ -162,29 +249,40 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Drag Handle Ala iOS Sheet
             Center(
               child: Container(
-                width: 44,
+                width: 38,
                 height: 4,
                 margin: const EdgeInsets.only(bottom: 16),
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(4),
+                  color: AppConstants.hairlineBorderStrong,
+                  borderRadius: BorderRadius.circular(AppStyle.radiusPill),
                 ),
               ),
             ),
+
+            // Header Sheet
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE0F7FA),
-                    borderRadius: BorderRadius.circular(12),
+                    color: widget.customer.needsRevision
+                        ? AppConstants.brandRedSoft
+                        : AppConstants.brandNavySoft,
+                    borderRadius: BorderRadius.circular(11),
                   ),
-                  child: const Icon(
-                    Icons.verified_outlined,
-                    color: Color(0xFF00838F),
-                    size: 24,
+                  child: Icon(
+                    widget.customer.needsRevision
+                        ? Icons.edit_note_rounded
+                        : Icons.fact_check_outlined,
+                    color: widget.customer.needsRevision
+                        ? AppConstants.brandRed
+                        : AppConstants.brandNavy,
+                    size: 22,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -194,100 +292,96 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                     children: [
                       Text(
                         widget.customer.needsRevision
-                            ? 'Perbaikan & Revisi Pemasangan'
-                            : 'Quality Control & Selesai Pasang',
+                            ? 'Perbaikan & Revisi Instalasi'
+                            : 'Laporan Quality Control',
                         style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF0F172A),
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                          color: AppConstants.textPrimary,
                         ),
                       ),
+                      const SizedBox(height: 2),
                       Text(
-                        'Pelanggan: ${widget.customer.fullName}',
+                        widget.customer.fullName,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey.shade600,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppConstants.textSecondary,
                         ),
                       ),
                     ],
                   ),
                 ),
+                IconButton(
+                  onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    size: 20,
+                    color: AppConstants.textSecondary,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 16),
+
+            // Catatan Revisi Leader (Jika Ada)
             if (widget.customer.needsRevision) ...[
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 16),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF2F2),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFFCA5A5)),
+                  color: AppConstants.brandRedSoft,
+                  borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+                  border: Border.all(
+                    color: AppConstants.brandRed.withValues(alpha: 0.25),
+                  ),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.report_problem_rounded,
-                          size: 14,
-                          color: Color(0xFFDC2626),
-                        ),
-                        SizedBox(width: 6),
-                        Text(
-                          'Catatan Revisi dari Leader:',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFFDC2626),
-                          ),
-                        ),
-                      ],
+                    const Text(
+                      'Catatan Revisi Leader',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppConstants.brandRed,
+                      ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Text(
                       (widget.customer.adminFeedback != null &&
-                              widget.customer.adminFeedback!.isNotEmpty)
-                          ? widget.customer.adminFeedback!
-                          : 'Mohon perbaiki hasil instalasi dan lampirkan foto bukti baru.',
+                              widget.customer.adminFeedback!.trim().isNotEmpty)
+                          ? widget.customer.adminFeedback!.trim()
+                          : 'Perbaiki hasil pemasangan dan lampirkan foto bukti baru.',
                       style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF7F1D1D),
+                        fontSize: 12.5,
+                        height: 1.35,
+                        color: AppConstants.textPrimary,
                       ),
                     ),
                   ],
                 ),
               ),
             ],
+
+            // ==================== 1. REDAMAN OPTIK (OPM) ====================
             const Text(
-              'Pengukuran Redaman Optik (Optical Power)',
+              'Redaman Optik (OPM)',
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF0F172A),
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textPrimary,
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              'Masukkan hasil ukur dari alat OPM di rumah pelanggan',
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-            ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             Container(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: _isAcceptable
-                    ? const Color(0xFFF0FDF4)
-                    : const Color(0xFFFEF2F2),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: _isAcceptable
-                      ? const Color(0xFF86EFAC)
-                      : const Color(0xFFFCA5A5),
-                ),
+                color: opmBgColor,
+                borderRadius: BorderRadius.circular(AppStyle.radiusCard),
+                border: Border.all(color: opmBorderColor, width: 1.2),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -302,62 +396,79 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                             signed: true,
                           ),
                           onChanged: _onAttenuationChanged,
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: _isAcceptable
-                                ? const Color(0xFF15803D)
-                                : const Color(0xFFDC2626),
+                          style: AppStyle.tabularNumber.copyWith(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.5,
+                            color: opmValueColor,
                           ),
                           decoration: const InputDecoration(
+                            hintText: '-21.5',
+                            hintStyle: TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w600,
+                              color: AppConstants.textTertiary,
+                            ),
+                            filled: false,
                             border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
                             isDense: true,
                             contentPadding: EdgeInsets.zero,
                           ),
                         ),
                       ),
-                      const Text(
-                        'dBm',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF0F172A),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        _isAcceptable
-                            ? Icons.check_circle_rounded
-                            : Icons.cancel_rounded,
-                        color: _isAcceptable
-                            ? const Color(0xFF16A34A)
-                            : const Color(0xFFDC2626),
-                        size: 24,
+                        decoration: BoxDecoration(
+                          color: AppConstants.surfacePrimary,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: AppConstants.hairlineBorder,
+                          ),
+                        ),
+                        child: const Text(
+                          'dBm',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppConstants.textPrimary,
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                  const Divider(height: 16),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
                       Icon(
-                        Icons.info_outline_rounded,
-                        size: 15,
-                        color: _isAcceptable
-                            ? const Color(0xFF15803D)
-                            : const Color(0xFFDC2626),
+                        !_hasAttenuationInput
+                            ? Icons.info_outline_rounded
+                            : _isAcceptable
+                                ? Icons.check_circle_rounded
+                                : Icons.error_outline_rounded,
+                        size: 14,
+                        color: !_hasAttenuationInput
+                            ? AppConstants.textSecondary
+                            : opmValueColor,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          _isAcceptable
-                              ? 'Sinyal Sangat Baik (Memenuhi Standar)'
-                              : 'Redaman di luar standar (-14.0 s/d -25.5 dBm)',
+                          !_hasAttenuationInput
+                              ? 'Standar toleransi: -14.0 s/d -25.5 dBm'
+                              : _isAcceptable
+                                  ? 'Memenuhi standar kualitas sinyal optik'
+                                  : 'Di luar standar (-14.0 s/d -25.5 dBm)',
                           style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: _isAcceptable
-                                ? const Color(0xFF15803D)
-                                : const Color(0xFFDC2626),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: !_hasAttenuationInput
+                                ? AppConstants.textSecondary
+                                : opmValueColor,
                           ),
                         ),
                       ),
@@ -367,181 +478,228 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
               ),
             ),
             const SizedBox(height: 16),
+
+            // ==================== 2. SERIAL NUMBER MODEM ====================
             const Text(
               'Serial Number (SN) Modem / ONT',
               style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF0F172A),
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textPrimary,
               ),
             ),
             const SizedBox(height: 6),
             TextField(
               controller: _snController,
-              style: const TextStyle(fontSize: 13),
-              decoration: InputDecoration(
-                hintText: 'Contoh: ZTEG1234ABCD',
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
+              textCapitalization: TextCapitalization.characters,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textPrimary,
+              ),
+              decoration: const InputDecoration(
+                hintText: 'Contoh: ZTEG-F670L-XXXX',
+                prefixIcon: Icon(
+                  Icons.router_outlined,
+                  size: 20,
+                  color: AppConstants.textSecondary,
                 ),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
+
+            // ==================== 3. FOTO BUKTI PEMASANGAN ====================
             Text(
               widget.customer.needsRevision
                   ? 'Foto Bukti Perbaikan *'
                   : 'Foto Bukti Pemasangan *',
               style: const TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF0F172A),
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textPrimary,
               ),
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickPhoto(ImageSource.camera),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppConstants.primaryColor,
-                      side: const BorderSide(color: AppConstants.primaryColor),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    icon: const Icon(Icons.camera_alt_outlined, size: 16),
-                    label: const Text(
-                      'Buka Kamera',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickPhoto(ImageSource.gallery),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF0077B6),
-                      side: const BorderSide(color: Color(0xFF0077B6)),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    icon: const Icon(Icons.photo_library_outlined, size: 16),
-                    label: const Text(
-                      'Buka Galeri',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: _hasNewPhoto
-                      ? const Color(0xFF4ADE80)
-                      : const Color(0xFFFCA5A5),
-                  width: 1.5,
-                ),
-              ),
+              decoration: AppStyle.groupedWell(radius: AppStyle.radiusCard),
+              clipBehavior: Clip.antiAlias,
               child: _hasNewPhoto
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: Image.file(
-                            File(_pickedPhoto!.path),
-                            height: 165,
-                            width: double.infinity,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
+                        Stack(
                           children: [
-                            const Icon(
-                              Icons.check_circle,
-                              color: Colors.green,
-                              size: 18,
+                            Image.file(
+                              File(_pickedPhoto!.path),
+                              height: 175,
+                              width: double.infinity,
+                              fit: BoxFit.cover,
                             ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'Foto Berhasil Dipilih (${_pickedPhoto!.name})',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.green,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
+                            Positioned(
+                              top: 10,
+                              right: 10,
+                              child: Material(
+                                color: Colors.black.withValues(alpha: 0.65),
+                                borderRadius:
+                                    BorderRadius.circular(AppStyle.radiusPill),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(
+                                    AppStyle.radiusPill,
+                                  ),
+                                  onTap: _isSubmitting
+                                      ? null
+                                      : () => _pickPhoto(ImageSource.camera),
+                                  child: const Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.camera_alt_outlined,
+                                          size: 14,
+                                          color: Colors.white,
+                                        ),
+                                        SizedBox(width: 5),
+                                        Text(
+                                          'Foto Ulang',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ],
                         ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.check_circle_rounded,
+                                size: 16,
+                                color: AppConstants.statusSuccess,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  _pickedPhoto!.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppConstants.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  minimumSize: const Size(0, 28),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: _isSubmitting
+                                    ? null
+                                    : () => _pickPhoto(ImageSource.gallery),
+                                child: const Text(
+                                  'Galeri',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                     )
                   : Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 22),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 20,
+                      ),
                       child: Column(
                         children: [
-                          Icon(
-                            Icons.add_photo_alternate_outlined,
-                            size: 32,
-                            color: Colors.grey.shade500,
+                          const Icon(
+                            Icons.add_a_photo_outlined,
+                            size: 28,
+                            color: AppConstants.textTertiary,
                           ),
                           const SizedBox(height: 6),
                           Text(
                             widget.customer.needsRevision
-                                ? 'Pilih foto bukti perbaikan dari kamera atau galeri'
-                                : 'Pilih foto bukti pemasangan dari kamera atau galeri',
+                                ? 'Lampirkan foto hasil perbaikan terbaru'
+                                : 'Ambil foto perangkat & redaman OPM terpasang',
                             textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.red.shade700,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppConstants.textSecondary,
                             ),
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _isSubmitting
+                                      ? null
+                                      : () => _pickPhoto(ImageSource.camera),
+                                  icon: const Icon(
+                                    Icons.camera_alt_outlined,
+                                    size: 17,
+                                  ),
+                                  label: const Text('Kamera'),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _isSubmitting
+                                      ? null
+                                      : () => _pickPhoto(ImageSource.gallery),
+                                  icon: const Icon(
+                                    Icons.photo_library_outlined,
+                                    size: 17,
+                                  ),
+                                  label: const Text('Galeri'),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
                     ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
+
+            // ==================== TOMBOL KIRIM LAPORAN ====================
             SizedBox(
               width: double.infinity,
-              height: 48,
+              height: 50,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _canSubmit
-                      ? const Color(0xFF0077B6)
-                      : Colors.grey.shade400,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  backgroundColor: widget.customer.needsRevision
+                      ? AppConstants.brandRed
+                      : AppConstants.brandNavy,
                 ),
                 icon: _isSubmitting
                     ? const SizedBox(
-                        width: 16,
-                        height: 16,
+                        width: 18,
+                        height: 18,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
                           color: Colors.white,
@@ -557,16 +715,12 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                   _isSubmitting
                       ? 'Mengirim Laporan...'
                       : !_isAcceptable
-                          ? 'Terkunci (Perbaiki Redaman Dahulu)'
+                          ? 'Isi Redaman Sesuai Standar'
                           : !_hasNewPhoto
-                              ? 'Terkunci (Wajib Lampirkan Foto Bukti)'
+                              ? 'Lampirkan Foto Bukti Dahulu'
                               : (widget.customer.needsRevision
-                                  ? 'Kirim Ulang Laporan ke Leader'
+                                  ? 'Kirim Ulang Laporan'
                                   : 'Kirim Laporan ke Leader'),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
                 ),
                 onPressed: _canSubmit ? _submitReport : null,
               ),

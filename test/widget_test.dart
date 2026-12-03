@@ -5,7 +5,7 @@ import 'package:flutter_aplikasi/main.dart';
 void main() {
   testWidgets('Renders LoginScreen smoke test', (WidgetTester tester) async {
     // Build our app and trigger a frame.
-    await tester.pumpWidget(const MitraMediaDataApp());
+    await tester.pumpWidget(const MyApp());
 
     // Verify brand logo and login UI elements
     expect(find.byType(Image), findsOneWidget);

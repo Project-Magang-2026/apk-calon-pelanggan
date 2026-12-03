@@ -17,6 +17,65 @@ class PackageModel {
     this.isActive = true,
   });
 
+  /// Kecepatan dalam satuan Mbps (contoh: "1 Gbps" -> 1000, "50 Mbps" -> 50).
+  int get speedMbps {
+    final s = speed.trim().toLowerCase();
+    final match = RegExp(r'(\d+(?:[.,]\d+)?)').firstMatch(s);
+    if (match == null) return 0;
+    final value = double.tryParse(match.group(1)!.replaceAll(',', '.')) ?? 0;
+    return s.contains('gbps') ? (value * 1000).round() : value.round();
+  }
+
+  /// Label kecepatan siap tampil (contoh: "100 Mbps" / "1 Gbps").
+  String get formattedSpeed {
+    if (speed.trim().isNotEmpty) return speed.trim();
+    final mbps = speedMbps;
+    return mbps > 0 ? formatSpeedLabel(mbps) : '-';
+  }
+
+  /// Harga dalam format Rupiah (contoh: "Rp 150.000").
+  String get formattedPrice {
+    final digits = price.abs().toString();
+    final buffer = StringBuffer();
+    for (int i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) buffer.write('.');
+      buffer.write(digits[i]);
+    }
+    return '${price < 0 ? '-' : ''}Rp $buffer';
+  }
+
+  /// Format label kecepatan dari nilai Mbps (contoh: 1000 -> "1 Gbps").
+  static String formatSpeedLabel(int speedMbps) {
+    if (speedMbps >= 1000) {
+      final gbps = speedMbps / 1000;
+      final formatted = gbps % 1 == 0
+          ? gbps.toInt().toString()
+          : gbps.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+      return '$formatted Gbps';
+    }
+    return '$speedMbps Mbps';
+  }
+
+  PackageModel copyWith({
+    String? id,
+    String? name,
+    String? speed,
+    String? description,
+    int? price,
+    bool? isPopular,
+    bool? isActive,
+  }) {
+    return PackageModel(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      speed: speed ?? this.speed,
+      description: description ?? this.description,
+      price: price ?? this.price,
+      isPopular: isPopular ?? this.isPopular,
+      isActive: isActive ?? this.isActive,
+    );
+  }
+
   factory PackageModel.fromJson(Map<String, dynamic> json) {
     final rawPrice =
         json['price'] ?? json['harga'] ?? json['package_price'] ?? 0;

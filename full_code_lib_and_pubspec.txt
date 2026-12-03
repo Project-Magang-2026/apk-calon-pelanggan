@@ -133,49 +133,228 @@ FILE: lib/main.dart
 ================================================================================
 
 import 'package:flutter/material.dart';
-import 'screens/auth/login_screen.dart';
-import 'services/customer_repository.dart';
-import 'services/settings_service.dart';
+import 'package:flutter/services.dart';
+import 'screens/home_role_selector_screen.dart';
 import 'utils/constants.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await SettingsService().getApiBaseUrl();
-
-  // Pre-load data di latar belakang agar tidak memblokir tampilan awal
-  CustomerRepository().fetchAllCustomers();
-
-  runApp(const MitraMediaDataApp());
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
+      systemNavigationBarColor: AppConstants.surfacePrimary,
+      systemNavigationBarIconBrightness: Brightness.dark,
+    ),
+  );
+  runApp(const MyApp());
 }
 
-class MitraMediaDataApp extends StatelessWidget {
-  const MitraMediaDataApp({super.key});
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: AppConstants.brandNavy,
+      brightness: Brightness.light,
+      primary: AppConstants.brandNavy,
+      onPrimary: Colors.white,
+      secondary: AppConstants.brandRed,
+      onSecondary: Colors.white,
+      error: AppConstants.brandRed,
+      onError: Colors.white,
+      surface: AppConstants.surfacePrimary,
+      onSurface: AppConstants.textPrimary,
+    );
+
     return MaterialApp(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: AppConstants.primaryColor,
-          primary: AppConstants.primaryColor,
-          secondary: AppConstants.secondaryColor,
-          surface: Colors.white,
-        ),
-        scaffoldBackgroundColor: AppConstants.backgroundColor,
+        colorScheme: colorScheme,
+        scaffoldBackgroundColor: AppConstants.canvasBackground,
+        splashFactory: InkSparkle.splashFactory,
         appBarTheme: const AppBarTheme(
-          centerTitle: false,
+          backgroundColor: AppConstants.surfacePrimary,
+          foregroundColor: AppConstants.textPrimary,
           elevation: 0,
+          scrolledUnderElevation: 0,
+          surfaceTintColor: Colors.transparent,
+          centerTitle: false,
+          titleTextStyle: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.3,
+            color: AppConstants.textPrimary,
+          ),
+          shape: Border(
+            bottom: BorderSide(
+              color: AppConstants.hairlineBorder,
+              width: 1,
+            ),
+          ),
         ),
         cardTheme: CardThemeData(
-          elevation: 2,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          color: AppConstants.surfacePrimary,
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppStyle.radiusCard),
+            side: const BorderSide(
+              color: AppConstants.hairlineBorder,
+              width: 1,
+            ),
+          ),
         ),
-        fontFamily: 'Roboto',
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppConstants.brandNavy,
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: const Color(0xFFD1D5DB),
+            disabledForegroundColor: Colors.white,
+            elevation: 0,
+            shadowColor: Colors.transparent,
+            minimumSize: const Size(0, 48),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.1,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+            ),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppConstants.brandNavy,
+            backgroundColor: AppConstants.surfacePrimary,
+            side: const BorderSide(
+              color: AppConstants.hairlineBorderStrong,
+              width: 1,
+            ),
+            minimumSize: const Size(0, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            textStyle: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.1,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+            ),
+          ),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(
+            foregroundColor: AppConstants.brandNavy,
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: AppConstants.surfaceSecondary,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 14,
+          ),
+          hintStyle: const TextStyle(
+            fontSize: 14,
+            color: AppConstants.textTertiary,
+            fontWeight: FontWeight.w400,
+          ),
+          labelStyle: const TextStyle(
+            fontSize: 13,
+            color: AppConstants.textSecondary,
+            fontWeight: FontWeight.w500,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+            borderSide: const BorderSide(
+              color: AppConstants.hairlineBorder,
+              width: 1,
+            ),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+            borderSide: const BorderSide(
+              color: AppConstants.hairlineBorder,
+              width: 1,
+            ),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+            borderSide: const BorderSide(
+              color: AppConstants.brandNavy,
+              width: 1.5,
+            ),
+          ),
+          errorBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+            borderSide: const BorderSide(
+              color: AppConstants.brandRed,
+              width: 1.2,
+            ),
+          ),
+          focusedErrorBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+            borderSide: const BorderSide(
+              color: AppConstants.brandRed,
+              width: 1.5,
+            ),
+          ),
+        ),
+        bottomSheetTheme: const BottomSheetThemeData(
+          backgroundColor: AppConstants.surfacePrimary,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(AppStyle.radiusSheet),
+            ),
+          ),
+        ),
+        dialogTheme: DialogThemeData(
+          backgroundColor: AppConstants.surfacePrimary,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppStyle.radiusSheet),
+            side: const BorderSide(
+              color: AppConstants.hairlineBorder,
+              width: 1,
+            ),
+          ),
+        ),
+        dividerTheme: const DividerThemeData(
+          color: AppConstants.hairlineBorder,
+          thickness: 1,
+          space: 1,
+        ),
+        snackBarTheme: SnackBarThemeData(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: AppConstants.textPrimary,
+          contentTextStyle: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: Colors.white,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+          ),
+        ),
       ),
-      home: const LoginScreen(),
+      home: const HomeRoleSelectorScreen(),
     );
   }
 }
@@ -1013,7 +1192,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
-                      Row(
+                        Row(
                         children: [
                           Container(
                             width: 6,
@@ -1024,12 +1203,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                             ),
                           ),
                           const SizedBox(width: 4),
-                          const Text(
-                            'Portal Admin • Verifikasi & Pembayaran',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: AppConstants.secondaryColor,
-                              fontWeight: FontWeight.w600,
+                          const Expanded(
+                            child: Text(
+                              'Portal Admin • Verifikasi & Pembayaran',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: AppConstants.secondaryColor,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ],
@@ -2313,6 +2496,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
 FILE: lib/screens/admin/report_verification_dialog.dart
 ================================================================================
 
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../models/customer_model.dart';
@@ -2339,7 +2523,7 @@ class _ReportVerificationDialogState extends State<ReportVerificationDialog> {
     super.dispose();
   }
 
-  Widget _buildPhotoPreview(String? photoPath) {
+Widget _buildPhotoPreview(String? photoPath) {
     if (photoPath == null || photoPath.trim().isEmpty) {
       return Container(
         height: 120,
@@ -2367,6 +2551,27 @@ class _ReportVerificationDialogState extends State<ReportVerificationDialog> {
       );
     }
 
+    // 1. Jika foto berformat Base64 Data URI
+    if (photoPath.startsWith('data:image')) {
+      try {
+        final base64Str = photoPath.split(',').last;
+        final bytes = base64Decode(base64Str);
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Image.memory(
+            bytes,
+            height: 170,
+            width: double.infinity,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => _photoErrorBox(),
+          ),
+        );
+      } catch (_) {
+        return _photoErrorBox();
+      }
+    }
+
+    // 2. Jika foto berupa URL http/https atau path lokal
     final isNetwork =
         photoPath.startsWith('http://') || photoPath.startsWith('https://');
 
@@ -5178,7 +5383,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 FILE: lib/screens/technician/smart_quality_check_sheet.dart
 ================================================================================
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../models/customer_model.dart';
@@ -5239,12 +5447,13 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
     setState(() => _attenuationValue = parsed);
   }
 
-  Future<void> _takePhoto() async {
+  Future<void> _pickPhoto(ImageSource source) async {
     try {
       final photo = await _picker.pickImage(
-        source: ImageSource.camera,
-        imageQuality: 75,
-        maxWidth: 1280,
+        source: source,
+        imageQuality: 40,
+        maxWidth: 640,
+        maxHeight: 640,
       );
       if (photo != null) {
         setState(() => _pickedPhoto = photo);
@@ -5252,11 +5461,64 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Gagal membuka kamera. Pastikan izin kamera aktif.'),
+        SnackBar(
+          content: Text(
+            source == ImageSource.camera
+                ? 'Gagal membuka kamera. Pastikan izin kamera aktif.'
+                : 'Gagal membuka galeri. Pastikan izin penyimpanan aktif.',
+          ),
           backgroundColor: Colors.redAccent,
         ),
       );
+    }
+  }
+
+  Future<({String? dataUri, String? error})> _encodeCompactPhoto(
+    XFile photo,
+  ) async {
+    try {
+      Uint8List bytes = await photo.readAsBytes();
+      final bool isPng = bytes.length >= 4 &&
+          bytes[0] == 0x89 &&
+          bytes[1] == 0x50 &&
+          bytes[2] == 0x4E &&
+          bytes[3] == 0x47;
+      String mimeType = isPng ? 'image/png' : 'image/jpeg';
+
+      // Jika file masih > 220 KB (mis. PNG/screenshot dari galeri), kecilkan resolusi via dart:ui
+      if (bytes.lengthInBytes > 220 * 1024) {
+        final codec = await ui.instantiateImageCodec(
+          bytes,
+          targetWidth: 480,
+        );
+        final frame = await codec.getNextFrame();
+        final byteData = await frame.image.toByteData(
+          format: ui.ImageByteFormat.png,
+        );
+        frame.image.dispose();
+        codec.dispose();
+
+        if (byteData != null) {
+          bytes = byteData.buffer.asUint8List();
+          mimeType = 'image/png';
+        }
+      }
+
+      final base64Str = base64Encode(bytes);
+      if (base64Str.length > 750000) {
+        return (
+          dataUri: null,
+          error:
+              'Ukuran foto terlalu besar (${(base64Str.length / 1024).round()} KB). Ambil foto langsung dari kamera.',
+        );
+      }
+
+      return (
+        dataUri: 'data:$mimeType;base64,$base64Str',
+        error: null,
+      );
+    } catch (e) {
+      return (dataUri: null, error: 'Gagal memproses file foto: $e');
     }
   }
 
@@ -5289,18 +5551,32 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
 
     setState(() => _isSubmitting = true);
 
-    final ok = await CustomerRepository().submitTechnicianReport(
+    final encoded = await _encodeCompactPhoto(_pickedPhoto!);
+    if (encoded.dataUri == null) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(encoded.error ?? 'Gagal memproses foto.'),
+          backgroundColor: Colors.redAccent,
+          duration: const Duration(seconds: 5),
+        ),
+      );
+      return;
+    }
+
+    final result = await CustomerRepository().submitTechnicianReport(
       customerId: widget.customer.id,
       modemSerialNumber: _snController.text.trim(),
       odpPortUsed: '-',
       opticalAttenuationDbm: _attenuationValue!,
-      installationPhotoUrl: _pickedPhoto!.path,
+      installationPhotoUrl: encoded.dataUri!,
     );
 
     if (!mounted) return;
     setState(() => _isSubmitting = false);
 
-    if (ok) {
+    if (result.success) {
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -5310,9 +5586,12 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Gagal mengirim laporan ke server. Coba lagi.'),
+        SnackBar(
+          content: Text(
+            result.error ?? 'Gagal mengirim laporan ke server. Coba lagi.',
+          ),
           backgroundColor: Colors.redAccent,
+          duration: const Duration(seconds: 6),
         ),
       );
     }
@@ -5563,39 +5842,66 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
               ),
             ),
             const SizedBox(height: 18),
+            Text(
+              widget.customer.needsRevision
+                  ? 'Foto Bukti Perbaikan *'
+                  : 'Foto Bukti Pemasangan *',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF0F172A),
+              ),
+            ),
+            const SizedBox(height: 8),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(
-                  child: Text(
-                    widget.customer.needsRevision
-                        ? 'Foto Bukti Perbaikan *'
-                        : 'Foto Bukti Pemasangan *',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF0F172A),
+                  child: OutlinedButton.icon(
+                    onPressed:
+                        _isSubmitting ? null : () => _pickPhoto(ImageSource.camera),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppConstants.primaryColor,
+                      side: const BorderSide(color: AppConstants.primaryColor),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.camera_alt_outlined, size: 16),
+                    label: const Text(
+                      'Buka Kamera',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),
-                TextButton.icon(
-                  onPressed: _takePhoto,
-                  icon: const Icon(
-                    Icons.camera_alt_outlined,
-                    size: 16,
-                    color: AppConstants.primaryColor,
-                  ),
-                  label: const Text(
-                    'Buka Kamera',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: AppConstants.primaryColor,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _isSubmitting
+                        ? null
+                        : () => _pickPhoto(ImageSource.gallery),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF0077B6),
+                      side: const BorderSide(color: Color(0xFF0077B6)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.photo_library_outlined, size: 16),
+                    label: const Text(
+                      'Buka Galeri',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),
               ],
             ),
+            const SizedBox(height: 10),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(10),
@@ -5633,7 +5939,7 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'Foto Berhasil Diambil (${_pickedPhoto!.name})',
+                                'Foto Berhasil Dipilih (${_pickedPhoto!.name})',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -5647,30 +5953,28 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                         ),
                       ],
                     )
-                  : InkWell(
-                      onTap: _takePhoto,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 22),
-                        child: Column(
-                          children: [
-                            Icon(
-                              Icons.add_a_photo_outlined,
-                              size: 32,
-                              color: Colors.grey.shade500,
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 22),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.add_photo_alternate_outlined,
+                            size: 32,
+                            color: Colors.grey.shade500,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            widget.customer.needsRevision
+                                ? 'Pilih foto bukti perbaikan dari kamera atau galeri'
+                                : 'Pilih foto bukti pemasangan dari kamera atau galeri',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.red.shade700,
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              widget.customer.needsRevision
-                                  ? 'Wajib ambil foto bukti perbaikan baru'
-                                  : 'Wajib ambil foto bukti pemasangan',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.red.shade700,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
             ),
@@ -5759,6 +6063,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
   final CustomerRepository _repository = CustomerRepository();
   final AuthService _authService = AuthService();
   late TabController _tabController;
+  String? _startingJobId;
 
   @override
   void initState() {
@@ -5832,6 +6137,31 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
           content: Text(
             'Tidak dapat membuka Maps. Koordinat: ${job.latitude}, ${job.longitude}',
           ),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
+  }
+
+  Future<void> _handleStartInstallation(CustomerModel job) async {
+    setState(() => _startingJobId = job.id);
+    final ok = await _repository.startInstallation(job.id);
+    if (!mounted) return;
+    setState(() => _startingJobId = null);
+
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Pekerjaan instalasi untuk ${job.fullName} dimulai!',
+          ),
+          backgroundColor: const Color(0xFF9D4EDD),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal memulai instalasi. Periksa koneksi server.'),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -6243,6 +6573,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
   Widget _buildJobCard(CustomerModel job) {
     final bool isRevision =
         job.needsRevision && job.status == CustomerStatus.progresInstalasi;
+    final bool isStartingThis = _startingJobId == job.id;
 
     return Card(
       elevation: 2,
@@ -6518,25 +6849,26 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
                         vertical: 8,
                       ),
                     ),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                    label: const Text(
-                      'Mulai Instalasi',
-                      style: TextStyle(
+                    icon: isStartingThis
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.play_arrow_rounded, size: 16),
+                    label: Text(
+                      isStartingThis ? 'Memulai...' : 'Mulai Instalasi',
+                      style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    onPressed: () {
-                      _repository.startInstallation(job.id);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Pekerjaan instalasi untuk ${job.fullName} dimulai!',
-                          ),
-                          backgroundColor: const Color(0xFF9D4EDD),
-                        ),
-                      );
-                    },
+                    onPressed: isStartingThis
+                        ? null
+                        : () => _handleStartInstallation(job),
                   )
                 else if (job.status == CustomerStatus.progresInstalasi)
                   ElevatedButton.icon(
@@ -6659,16 +6991,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import '../models/package_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/customer_model.dart';
+import '../models/package_model.dart';
 import 'settings_service.dart';
 
 typedef PackagePriceMap = Map<String, int>;
+typedef HeaderMap = Map<String, String>;
 
 class ApiService {
   static const String defaultProductionUrl = 'https://revisi-project.onrender.com';
-  static const String defaultAdminApiKey = 'change-this-in-production-32chars!';
+  static const String defaultAdminApiKey = 'dev-local-only-key-32chars!';
   static const String _apiKeyPrefKey = 'admin_api_key';
 
   static String _normalizeBaseUrl(String raw) {
@@ -6704,7 +7037,7 @@ class ApiService {
     await prefs.setString(_apiKeyPrefKey, apiKey.trim());
   }
 
-  static Future<Map<String, String>> _authHeaders() async {
+  static Future<HeaderMap> _authHeaders() async {
     final apiKey = await getAdminApiKey();
     return {
       'Content-Type': 'application/json',
@@ -6713,10 +7046,30 @@ class ApiService {
     };
   }
 
-  static Map<String, String> get _publicHeaders => const {
+  static HeaderMap get _publicHeaders => const {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
       };
+
+  static String _extractServerError(http.Response response) {
+    String msg = 'HTTP ${response.statusCode}';
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map) {
+        final detail =
+            decoded['error'] ?? decoded['message'] ?? decoded['detail'];
+        if (detail != null && detail.toString().trim().isNotEmpty) {
+          msg = 'HTTP ${response.statusCode}: ${detail.toString().trim()}';
+        }
+      }
+    } catch (_) {
+      final raw = response.body.trim();
+      if (raw.isNotEmpty && raw.length <= 180) {
+        msg = 'HTTP ${response.statusCode}: $raw';
+      }
+    }
+    return msg;
+  }
 
   static List<CustomerModel> _parseCustomerList(String responseBody) {
     final decoded = jsonDecode(responseBody);
@@ -6779,7 +7132,9 @@ class ApiService {
       return _parseCustomerList(response.body);
     }
     if (response.statusCode == 401) {
-      throw Exception('HTTP 401: X-API-Key tidak cocok dengan ADMIN_API_KEY di Render');
+      throw Exception(
+        'HTTP 401: X-API-Key tidak cocok dengan ADMIN_API_KEY di Render',
+      );
     }
     throw Exception('HTTP ${response.statusCode} pada $url');
   }
@@ -6849,7 +7204,7 @@ class ApiService {
         }
         return result;
       }
-   debugPrint('[ApiService] fetchPackages status: ${response.statusCode}');
+      debugPrint('[ApiService] fetchPackages status: ${response.statusCode}');
     } catch (e) {
       debugPrint('[ApiService] fetchPackages error: $e');
     }
@@ -6974,7 +7329,7 @@ class ApiService {
             headers: headers,
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 45));
 
       debugPrint('[ApiService] PUT verify-payment -> ${response.statusCode}');
       return response.statusCode >= 200 && response.statusCode < 300;
@@ -7014,7 +7369,7 @@ class ApiService {
             headers: headers,
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 45));
 
       debugPrint('[ApiService] PUT schedule -> ${response.statusCode}');
       return response.statusCode >= 200 && response.statusCode < 300;
@@ -7029,14 +7384,17 @@ class ApiService {
     try {
       final baseUrl = await _getBaseUrl();
       final headers = await _authHeaders();
+      final encodedId = Uri.encodeComponent(customerId.trim());
       final response = await http
           .put(
-            Uri.parse('$baseUrl/api/technician/jobs/$customerId/start'),
+            Uri.parse('$baseUrl/api/technician/jobs/$encodedId/start'),
             headers: headers,
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 45));
 
-      debugPrint('[ApiService] PUT start -> ${response.statusCode}');
+      debugPrint(
+        '[ApiService] PUT start -> ${response.statusCode}: ${response.body}',
+      );
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (e) {
       debugPrint('[ApiService] startInstallation error: $e');
@@ -7045,13 +7403,21 @@ class ApiService {
   }
 
   /// Teknisi: Kirim laporan redaman OPM, SN Modem, dan foto bukti ke Leader
-  static Future<bool> submitTechnicianReport({
+  static Future<({bool success, String? error})> submitTechnicianReport({
     required String customerId,
     required String modemSerialNumber,
     required String odpPortUsed,
     required double opticalAttenuationDbm,
     String? installationPhotoUrl,
   }) async {
+    final cleanId = customerId.trim();
+    if (cleanId.isEmpty) {
+      return (
+        success: false,
+        error: 'ID pelanggan tidak ditemukan. Muat ulang halaman lalu coba lagi.',
+      );
+    }
+
     try {
       final baseUrl = await _getBaseUrl();
       final headers = await _authHeaders();
@@ -7063,24 +7429,47 @@ class ApiService {
         'optical_attenuation_dbm': opticalAttenuationDbm,
         'opticalAttenuationDbm': opticalAttenuationDbm,
       };
-      if (installationPhotoUrl != null) {
-        body['installation_photo_url'] = installationPhotoUrl;
+
+      if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
         body['installationPhotoUrl'] = installationPhotoUrl;
+        if (installationPhotoUrl.length < 250000) {
+          body['installation_photo_url'] = installationPhotoUrl;
+        }
       }
+
+      final encodedId = Uri.encodeComponent(cleanId);
+      final url = '$baseUrl/api/technician/jobs/$encodedId/submit-report';
+      final encodedBody = jsonEncode(body);
+
+      debugPrint(
+        '[ApiService] PUT $url (payload: ${(encodedBody.length / 1024).toStringAsFixed(1)} KB)',
+      );
 
       final response = await http
           .put(
-            Uri.parse('$baseUrl/api/technician/jobs/$customerId/submit-report'),
+            Uri.parse(url),
             headers: headers,
-            body: jsonEncode(body),
+            body: encodedBody,
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 60));
 
-      debugPrint('[ApiService] PUT submit-report -> ${response.statusCode}');
-      return response.statusCode >= 200 && response.statusCode < 300;
+      debugPrint(
+        '[ApiService] PUT submit-report -> ${response.statusCode}: ${response.body}',
+      );
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return (success: true, error: null);
+      }
+
+      return (success: false, error: _extractServerError(response));
+    } on TimeoutException {
+      return (
+        success: false,
+        error: 'Waktu koneksi habis (timeout). Server Render sedang bangun atau sinyal lambat, coba kirim ulang.',
+      );
     } catch (e) {
       debugPrint('[ApiService] submitTechnicianReport error: $e');
-      return false;
+      return (success: false, error: 'Gagal terhubung ke server: $e');
     }
   }
 
@@ -7104,7 +7493,7 @@ class ApiService {
             headers: headers,
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 45));
 
       debugPrint('[ApiService] PUT approve -> ${response.statusCode}');
       return response.statusCode >= 200 && response.statusCode < 300;
@@ -7135,7 +7524,7 @@ class ApiService {
             headers: headers,
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 45));
 
       debugPrint('[ApiService] PUT request-revision -> ${response.statusCode}');
       return response.statusCode >= 200 && response.statusCode < 300;
@@ -7330,7 +7719,7 @@ class CustomerRepository extends ChangeNotifier {
     return _customers.where((c) => c.status == status).toList();
   }
 
-List<CustomerModel> getJobsForTechnician(String technicianName) {
+  List<CustomerModel> getJobsForTechnician(String technicianName) {
     final target = technicianName.trim().toLowerCase();
     return _customers
         .where((c) {
@@ -7345,6 +7734,7 @@ List<CustomerModel> getJobsForTechnician(String technicianName) {
         })
         .toList();
   }
+
   CustomerModel? findByCodeOrPhone(String query) {
     final cleanQuery = query.trim().toLowerCase();
     try {
@@ -7360,7 +7750,6 @@ List<CustomerModel> getJobsForTechnician(String technicianName) {
 
   // ==================== WORKFLOW METHODS (PANGGIL API) ====================
 
-  /// Admin: Approve pendaftaran awal ATAU update status pembayaran di tahap akhir
   /// Admin: Ganti paket pelanggan kapan saja sebelum lunas tanpa mengubah status lain
   Future<bool> changeCustomerPackage({
     required CustomerModel customer,
@@ -7436,7 +7825,7 @@ List<CustomerModel> getJobsForTechnician(String technicianName) {
   }
 
   /// Teknisi: Submit laporan ke Leader
-  Future<bool> submitTechnicianReport({
+  Future<({bool success, String? error})> submitTechnicianReport({
     required String customerId,
     required String modemSerialNumber,
     required String odpPortUsed,
@@ -7444,10 +7833,13 @@ List<CustomerModel> getJobsForTechnician(String technicianName) {
     String? installationPhotoUrl,
   }) async {
     if (opticalAttenuationDbm < -25.5 || opticalAttenuationDbm > -14.0) {
-      return false;
+      return (
+        success: false,
+        error: 'Nilai redaman harus di antara -25.5 dBm hingga -14.0 dBm.',
+      );
     }
 
-    final success = await ApiService.submitTechnicianReport(
+    final result = await ApiService.submitTechnicianReport(
       customerId: customerId,
       modemSerialNumber: modemSerialNumber,
       odpPortUsed: odpPortUsed,
@@ -7455,10 +7847,13 @@ List<CustomerModel> getJobsForTechnician(String technicianName) {
       installationPhotoUrl: installationPhotoUrl,
     );
 
-    if (success) {
+    if (result.success) {
+      _lastError = null;
       await fetchAllCustomers();
+    } else {
+      _lastError = result.error;
     }
-    return success;
+    return result;
   }
 
   /// Leader: Approve laporan teknisi (sesuai SOP -> status Selesai)
@@ -7782,23 +8177,102 @@ FILE: lib/utils/constants.dart
 import 'package:flutter/material.dart';
 
 class AppConstants {
-  static const String appName = 'PT Mitra Media Data';
-  static const String appSubtitle = 'Sistem Manajemen & Monitoring Instalasi Pelanggan';
+  static const String appName = 'Mi-Media Ops';
+  static const String companyName = 'PT. Mitra Media Data';
 
-  // Warna Utama Brand (Mi-Media: Deep Indigo/Navy & Merah khas logo)
-  static const Color primaryColor = Color(0xFF1E227A); // Deep Indigo ("Mi-")
-  static const Color secondaryColor = Color(0xFFD9141C); // Brand Red ("Media")
-  static const Color accentColor = Color(0xFF2D34A8); // Bright Indigo
-  static const Color backgroundColor = Color(0xFFF5F7FC);
-  static const Color cardColor = Colors.white;
+  // ==================== BRAND COLORS (LOGO MI-MEDIA) ====================
+  /// Lingkaran & teks "Mi-" / "PT. MITRA MEDIA DATA"
+  static const Color brandNavy = Color(0xFF1E2285);
+  static const Color brandNavyDark = Color(0xFF13165C);
+  static const Color brandNavySoft = Color(0xFFEEF0FA);
 
-  // Status Warna
-  static const Color statusWaitingColor = Color(0xFFE67E22); // Orange
-  static const Color statusScheduledColor = Color(0xFF0077B6); // Blue
-  static const Color statusProgressColor = Color(0xFF9D4EDD); // Purple
-  static const Color statusVerificationColor = Color(0xFFD97706); // Amber / Yellow
-  static const Color statusCompletedColor = Color(0xFF2EA043); // Green
-  static const Color statusDangerColor = Color(0xFFDC2626); // Red
+  /// Teks "Media" — khusus aksen merek, peringatan, & aksi destruktif
+  static const Color brandRed = Color(0xFFE10B17);
+  static const Color brandRedSoft = Color(0xFFFEF2F2);
+
+  // ==================== SWIFTUI NEUTRAL SURFACES ====================
+  /// iOS System Grouped Background
+  static const Color canvasBackground = Color(0xFFF2F2F7);
+
+  /// Kartu utama, AppBar, dan BottomSheet
+  static const Color surfacePrimary = Color(0xFFFFFFFF);
+
+  /// Input field & kontainer sekunder
+  static const Color surfaceSecondary = Color(0xFFF9FAFB);
+
+  /// Garis batas tipis 1px pengganti bayangan tebal
+  static const Color hairlineBorder = Color(0xFFE5E7EB);
+  static const Color hairlineBorderStrong = Color(0xFFD1D5DB);
+
+  // ==================== TYPOGRAPHY COLORS ====================
+  /// Teks "INTERNET SERVICE PROVIDER" — judul & data utama
+  static const Color textPrimary = Color(0xFF111827);
+  static const Color textSecondary = Color(0xFF6B7280);
+  static const Color textTertiary = Color(0xFF9CA3AF);
+
+  // ==================== SEMANTIC STATUS COLORS ====================
+  static const Color statusSuccess = Color(0xFF15803D);
+  static const Color statusSuccessBg = Color(0xFFDCFCE7);
+
+  static const Color statusWarning = Color(0xFFB45309);
+  static const Color statusWarningBg = Color(0xFFFEF3C7);
+
+  static const Color statusInfo = brandNavy;
+  static const Color statusInfoBg = brandNavySoft;
+
+  static const Color statusDanger = brandRed;
+  static const Color statusDangerBg = brandRedSoft;
+
+  // ==================== BACKWARD-COMPATIBLE ALIASES ====================
+  static const Color primaryColor = brandNavy;
+  static const Color secondaryColor = brandRed;
+  static const Color backgroundColor = canvasBackground;
+  static const Color cardColor = surfacePrimary;
+}
+
+class AppStyle {
+  static const double radiusCard = 16.0;
+  static const double radiusControl = 12.0;
+  static const double radiusSheet = 20.0;
+  static const double radiusPill = 999.0;
+
+  /// Dekorasi kartu datar minimalis ala SwiftUI dengan garis batas 1px
+  static BoxDecoration card({
+    Color? color,
+    Color? borderColor,
+    double borderWidth = 1.0,
+    double radius = radiusCard,
+  }) {
+    return BoxDecoration(
+      color: color ?? AppConstants.surfacePrimary,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: borderColor ?? AppConstants.hairlineBorder,
+        width: borderWidth,
+      ),
+    );
+  }
+
+  /// Dekorasi area grup/input sekunder
+  static BoxDecoration groupedWell({
+    Color? color,
+    Color? borderColor,
+    double radius = radiusControl,
+  }) {
+    return BoxDecoration(
+      color: color ?? AppConstants.surfaceSecondary,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: borderColor ?? AppConstants.hairlineBorder,
+        width: 1.0,
+      ),
+    );
+  }
+
+  /// Angka sejajar presisi untuk harga, tanggal, dan nilai redaman dBm
+  static const TextStyle tabularNumber = TextStyle(
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
 }
 
 enum CustomerStatus {

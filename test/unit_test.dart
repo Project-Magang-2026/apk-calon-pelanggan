@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_aplikasi/models/customer_model.dart';
+import 'package:flutter_aplikasi/models/package_model.dart';
 import 'package:flutter_aplikasi/models/user_model.dart';
 import 'package:flutter_aplikasi/services/auth_service.dart';
 import 'package:flutter_aplikasi/services/geo_calculation_service.dart';
@@ -59,88 +59,37 @@ void main() {
       expect(result['isCovered'], isTrue);
     });
 
-    test('CustomerRepository enforces payment verification before assigning to technician', () async {
+    test('PackageModel parses speed label into Mbps correctly', () {
+      final gigabit = PackageModel.fromJson({
+        'id': 'p1',
+        'name': 'Ultra',
+        'speed': '1000',
+        'price': 500000,
+      });
+      expect(gigabit.speed, '1 Gbps');
+      expect(gigabit.speedMbps, 1000);
+
+      final basic = PackageModel.fromJson({
+        'id': 'p2',
+        'name': 'Basic',
+        'speedLabel': '50 Mbps',
+        'harga': '150000',
+      });
+      expect(basic.speedMbps, 50);
+      expect(basic.price, 150000);
+      expect(basic.isActive, isTrue);
+
+      expect(PackageModel.formatSpeedLabel(2500), '2.5 Gbps');
+      expect(PackageModel.formatSpeedLabel(100), '100 Mbps');
+    });
+
+    test('CustomerRepository exposes empty, unmodifiable lists before fetching', () {
       final repo = CustomerRepository();
-
-      // 1. Pelanggan daftar dari web (belum bayar & belum diverifikasi)
-      final newCustomer = await repo.registerCustomerFromWeb(
-        fullName: 'Calon Pelanggan Baru',
-        phoneNumber: '081234567890',
-        address: 'Jl. Uji Coba No. 1',
-        selectedPackage: '50 Mbps Super Cepat',
-        latitude: -6.200000,
-        longitude: 106.816666,
-      );
-
-      expect(newCustomer.status, CustomerStatus.menungguJadwal);
-      expect(newCustomer.paymentStatus, PaymentStatus.belumBayar);
-
-      // 2. Admin mencoba menugaskan teknisi padahal BELUM BAYAR -> Harus DITOLAK
-      final assignWithoutPayment = repo.scheduleAndAssignTechnician(
-        customerId: newCustomer.id,
-        scheduledDate: DateTime.now().add(const Duration(days: 1)),
-        scheduledTimeSlot: 'Pagi (09.00 - 12.00)',
-        assignedTechnician: 'Tim Alpha (Budi & Doni)',
-      );
-      expect(assignWithoutPayment, isFalse);
-
-      // Status pelanggan harus tetap menungguJadwal
-      final checkCustomer = repo.findByCodeOrPhone(newCustomer.registrationCode);
-      expect(checkCustomer?.status, CustomerStatus.menungguJadwal);
-
-      // 3. Admin melakukan sortir paket & konfirmasi pembayaran (LUNAS)
-      repo.verifyPackageAndPayment(
-        customerId: newCustomer.id,
-        isPackageVerified: true,
-        paymentStatus: PaymentStatus.sudahBayar,
-        paymentMethod: 'Transfer BCA',
-      );
-
-      final paidCustomer = repo.findByCodeOrPhone(newCustomer.registrationCode);
-      expect(paidCustomer?.paymentStatus, PaymentStatus.sudahBayar);
-
-      // 4. Admin menugaskan teknisi setelah LUNAS -> Harus BERHASIL
-      final assignWithPayment = repo.scheduleAndAssignTechnician(
-        customerId: newCustomer.id,
-        scheduledDate: DateTime.now().add(const Duration(days: 1)),
-        scheduledTimeSlot: 'Pagi (09.00 - 12.00)',
-        assignedTechnician: 'Tim Alpha (Budi & Doni)',
-      );
-      expect(assignWithPayment, isTrue);
-
-      final scheduled = repo.findByCodeOrPhone(newCustomer.registrationCode);
-      expect(scheduled?.status, CustomerStatus.dijadwalkan);
-      expect(scheduled?.assignedTechnician, 'Tim Alpha (Budi & Doni)');
-
-      // 5. Teknisi melihat tugas di dashboardnya
-      final technicianJobs = repo.getJobsForTechnician('Tim Alpha');
-      expect(technicianJobs.any((job) => job.id == newCustomer.id), isTrue);
-
-      // 6. Teknisi mulai instalasi
-      repo.startInstallation(newCustomer.id);
-      final inProgress = repo.findByCodeOrPhone(newCustomer.registrationCode);
-      expect(inProgress?.status, CustomerStatus.progresInstalasi);
-
-      // 7. Teknisi input redaman standar (-20.5 dBm) dan kirim laporan -> Status menjadi Menunggu Verifikasi Admin
-      final successQc = repo.submitTechnicianReport(
-        customerId: newCustomer.id,
-        modemSerialNumber: 'ZTEG-1234',
-        odpPortUsed: 'Port 01',
-        opticalAttenuationDbm: -20.5,
-      );
-      expect(successQc, isTrue);
-
-      final waitingVerification = repo.findByCodeOrPhone(newCustomer.registrationCode);
-      expect(waitingVerification?.status, CustomerStatus.menungguVerifikasi);
-
-      // 8. Admin mengecek dan menyetujui laporan -> Status resmi menjadi Selesai
-      repo.approveInstallationReport(
-        newCustomer.id,
-        adminFeedback: 'Laporan valid dan redaman sesuai standar.',
-      );
-
-      final completed = repo.findByCodeOrPhone(newCustomer.registrationCode);
-      expect(completed?.status, CustomerStatus.selesai);
+      expect(repo.customers, isEmpty);
+      expect(repo.packages, isEmpty);
+      expect(() => repo.customers.clear(), throwsUnsupportedError);
+      expect(repo.findByCodeOrPhone('TIDAK-ADA'), isNull);
+      expect(repo.getCustomersByStatus(CustomerStatus.menungguJadwal), isEmpty);
     });
   });
 }

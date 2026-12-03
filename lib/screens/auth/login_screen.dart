@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import '../settings_screen.dart';
 import '../../services/auth_service.dart';
 import '../../utils/constants.dart';
 import '../admin/admin_dashboard_screen.dart';
 import '../leader/leader_dashboard_screen.dart';
+import '../settings_screen.dart';
 import '../technician/technician_dashboard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -38,7 +38,6 @@ class _LoginScreenState extends State<LoginScreen> {
       _errorMessage = null;
     });
 
-    // Deteksi role otomatis tanpa pilihan tab
     final user = await _authService.login(
       _usernameController.text,
       _passwordController.text,
@@ -56,280 +55,299 @@ class _LoginScreenState extends State<LoginScreen> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: const Color(0xFF15803D),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          content: Row(
-            children: [
-              const Icon(Icons.check_circle_rounded, color: Colors.white),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Selamat Datang, ${user.fullName} ($roleLabel)',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                ),
-              ),
-            ],
+          backgroundColor: AppConstants.statusSuccess,
+          content: Text(
+            'Selamat datang, ${user.fullName} ($roleLabel)',
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
           ),
         ),
       );
 
       if (user.isAdmin) {
-        Navigator.pushReplacement(
+        Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(builder: (_) => const AdminDashboardScreen()),
+          (route) => false,
         );
       } else if (user.isLeader) {
-        Navigator.pushReplacement(
+        Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(builder: (_) => const LeaderDashboardScreen()),
+          (route) => false,
         );
       } else {
-        Navigator.pushReplacement(
+        Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(
             builder: (_) => TechnicianDashboardScreen(
               technicianName: user.teamName ?? 'Tim Alpha (Budi & Doni)',
             ),
           ),
+          (route) => false,
         );
       }
     } else {
       setState(() {
-        _errorMessage = 'ID Pengguna atau Kata Sandi salah!';
+        _errorMessage = 'ID Pengguna atau kata sandi tidak sesuai.';
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final canPop = Navigator.canPop(context);
+
     return Scaffold(
-      backgroundColor: const Color(0xFFE4EAF4),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFFE4EAF4), Color(0xFFD5DFEE)],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _buildBrandHeader(),
-                    const SizedBox(height: 24),
+      backgroundColor: AppConstants.canvasBackground,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Baris Navigasi Atas (Kembali & Pengaturan Backend)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      if (canPop)
+                        _buildTopIconButton(
+                          icon: Icons.arrow_back_ios_new_rounded,
+                          tooltip: 'Kembali',
+                          onTap: () => Navigator.pop(context),
+                        )
+                      else
+                        const SizedBox(width: 40, height: 40),
+                      _buildTopIconButton(
+                        icon: Icons.tune_rounded,
+                        tooltip: 'Pengaturan Server',
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const SettingsScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
 
-                    Card(
-                      elevation: 8,
-                      shadowColor: Colors.black.withValues(alpha: 0.35),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-                      color: Colors.white,
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Form(
-                          key: _formKey,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Masuk ke Sistem',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF0F1E36),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Sistem otomatis mendeteksi akses Admin, Leader, atau Teknisi.',
-                                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                              ),
-                              const SizedBox(height: 18),
-
-                              if (_errorMessage != null) ...[
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: Colors.red.shade50,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: Colors.red.shade200),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(Icons.error_outline, color: Colors.red, size: 18),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          _errorMessage!,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.red.shade800,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                              ],
-
-                              const Text(
-                                'ID Pengguna / Username',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87),
-                              ),
-                              const SizedBox(height: 6),
-                              TextFormField(
-                                controller: _usernameController,
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                                decoration: InputDecoration(
-                                  hintText: 'Masukkan ID (admin / leader / tek_alpha)',
-                                  hintStyle: TextStyle(fontSize: 12, color: Colors.grey.shade400),
-                                  prefixIcon: const Icon(
-                                    Icons.person_outline_rounded,
-                                    color: Color(0xFF0077B6),
-                                    size: 20,
-                                  ),
-                                  filled: true,
-                                  fillColor: const Color(0xFFF8FAFC),
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: BorderSide(color: Colors.grey.shade300),
-                                  ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: BorderSide(color: Colors.grey.shade300),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: const BorderSide(color: Color(0xFF0077B6), width: 2),
-                                  ),
-                                ),
-                                validator: (val) =>
-                                    val == null || val.trim().isEmpty ? 'ID pengguna wajib diisi' : null,
-                              ),
-                              const SizedBox(height: 14),
-
-                              const Text(
-                                'Kata Sandi / Password',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87),
-                              ),
-                              const SizedBox(height: 6),
-                              TextFormField(
-                                controller: _passwordController,
-                                obscureText: _isObscure,
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                                decoration: InputDecoration(
-                                  hintText: 'Masukkan kata sandi...',
-                                  hintStyle: TextStyle(fontSize: 12, color: Colors.grey.shade400),
-                                  prefixIcon: const Icon(Icons.lock_outline, color: Color(0xFF0077B6), size: 20),
-                                  suffixIcon: IconButton(
-                                    icon: Icon(
-                                      _isObscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                                      color: Colors.grey,
-                                      size: 20,
-                                    ),
-                                    onPressed: () => setState(() => _isObscure = !_isObscure),
-                                  ),
-                                  filled: true,
-                                  fillColor: const Color(0xFFF8FAFC),
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: BorderSide(color: Colors.grey.shade300),
-                                  ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: BorderSide(color: Colors.grey.shade300),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: const BorderSide(color: Color(0xFF0077B6), width: 2),
-                                  ),
-                                ),
-                                validator: (val) =>
-                                    val == null || val.trim().isEmpty ? 'Kata sandi wajib diisi' : null,
-                                onFieldSubmitted: (_) => _handleLogin(),
-                              ),
-                              const SizedBox(height: 22),
-
-                              SizedBox(
-                                width: double.infinity,
-                                height: 48,
-                                child: ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppConstants.primaryColor,
-                                    foregroundColor: Colors.white,
-                                    elevation: 2,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                  ),
-                                  onPressed: _isLoading ? null : _handleLogin,
-                                  child: _isLoading
-                                      ? const SizedBox(
-                                          width: 20,
-                                          height: 20,
-                                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                        )
-                                      : const Row(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            Text(
-                                              'Masuk ke Sistem',
-                                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                                            ),
-                                            SizedBox(width: 8),
-                                            Icon(Icons.arrow_forward_rounded, size: 18),
-                                          ],
-                                        ),
-                                ),
-                              ),
-                              const SizedBox(height: 18),
-
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF1F5F9),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                                ),
-                                child: Row(
-                                  children: [
-                                    const Icon(Icons.security_rounded, size: 16, color: Color(0xFF0077B6)),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        'Akses terenkripsi khusus karyawan resmi PT Mitra Media Data.',
-                                        style: TextStyle(fontSize: 11, color: Colors.blueGrey.shade800, height: 1.3),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
+                  // Header Logo Mi-Media
+                  Center(
+                    child: Column(
+                      children: [
+                        Image.asset(
+                          'assets/images/logo_mimedia.png',
+                          height: 68,
+                          fit: BoxFit.contain,
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Portal Operasional Lapangan FTTH',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: AppConstants.textSecondary,
+                            letterSpacing: -0.1,
                           ),
                         ),
-                      ),
+                      ],
                     ),
-                    const SizedBox(height: 18),
+                  ),
+                  const SizedBox(height: 28),
 
-                    Text(
-                      '© 2026 PT Mitra Media Data • Sistem Operasional Lapangan FTTH',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppConstants.primaryColor.withValues(alpha: 0.8),
-                        fontWeight: FontWeight.w500,
+                  // Kartu Form Login (SwiftUI Grouped Surface)
+                  Container(
+                    decoration: AppStyle.card(radius: AppStyle.radiusSheet),
+                    padding: const EdgeInsets.all(24),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Masuk ke Sistem',
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.4,
+                              color: AppConstants.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Gunakan akun resmi Admin, Leader, atau Tim Teknisi.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppConstants.textSecondary,
+                              height: 1.35,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+
+                          if (_errorMessage != null) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppConstants.brandRedSoft,
+                                borderRadius: BorderRadius.circular(
+                                  AppStyle.radiusControl,
+                                ),
+                                border: Border.all(
+                                  color: AppConstants.brandRed
+                                      .withValues(alpha: 0.3),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.error_outline_rounded,
+                                    color: AppConstants.brandRed,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _errorMessage!,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppConstants.brandRed,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+
+                          const Text(
+                            'ID Pengguna',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppConstants.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextFormField(
+                            controller: _usernameController,
+                            textInputAction: TextInputAction.next,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: AppConstants.textPrimary,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: 'admin / leader / tek_alpha',
+                              prefixIcon: Icon(
+                                Icons.person_outline_rounded,
+                                size: 20,
+                                color: AppConstants.textSecondary,
+                              ),
+                            ),
+                            validator: (val) => val == null || val.trim().isEmpty
+                                ? 'ID pengguna wajib diisi'
+                                : null,
+                          ),
+                          const SizedBox(height: 16),
+
+                          const Text(
+                            'Kata Sandi',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppConstants.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextFormField(
+                            controller: _passwordController,
+                            obscureText: _isObscure,
+                            textInputAction: TextInputAction.done,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: AppConstants.textPrimary,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'Masukkan kata sandi',
+                              prefixIcon: const Icon(
+                                Icons.lock_outline_rounded,
+                                size: 20,
+                                color: AppConstants.textSecondary,
+                              ),
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  _isObscure
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  color: AppConstants.textSecondary,
+                                  size: 20,
+                                ),
+                                onPressed: () =>
+                                    setState(() => _isObscure = !_isObscure),
+                              ),
+                            ),
+                            validator: (val) => val == null || val.trim().isEmpty
+                                ? 'Kata sandi wajib diisi'
+                                : null,
+                            onFieldSubmitted: (_) => _handleLogin(),
+                          ),
+                          const SizedBox(height: 24),
+
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: ElevatedButton(
+                              onPressed: _isLoading ? null : _handleLogin,
+                              child: _isLoading
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Text('Masuk'),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Footer Minimalis
+                  const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.verified_user_outlined,
+                        size: 14,
+                        color: AppConstants.textTertiary,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        '© 2026 PT. Mitra Media Data • Internal Ops',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppConstants.textTertiary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
@@ -338,71 +356,33 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _buildBrandHeader() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Column(
-          children: [
-            Image.asset(
-              'assets/images/logo_mimedia.png',
-              height: 82,
-              fit: BoxFit.contain,
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              decoration: BoxDecoration(
-                color: AppConstants.secondaryColor,
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppConstants.secondaryColor.withValues(alpha: 0.25),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: const Text(
-                'FTTH Monitoring & Installation System',
-                style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
+  Widget _buildTopIconButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: AppConstants.surfacePrimary,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+          side: const BorderSide(color: AppConstants.hairlineBorder),
         ),
-        const SizedBox(width: 8),
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const SettingsScreen()),
-              );
-            },
-            borderRadius: BorderRadius.circular(50),
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.1),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: const Icon(
-                Icons.settings,
-                color: Color(0xFF0077B6),
-                size: 20,
-              ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+          onTap: onTap,
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Icon(
+              icon,
+              size: 18,
+              color: AppConstants.textPrimary,
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 }

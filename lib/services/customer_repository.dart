@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/customer_model.dart';
+import '../models/package_model.dart';
 import '../utils/constants.dart';
 import 'api_service.dart';
+import 'settings_service.dart';
 
 class CustomerRepository extends ChangeNotifier {
   static final CustomerRepository _instance = CustomerRepository._internal();
@@ -10,15 +12,176 @@ class CustomerRepository extends ChangeNotifier {
   CustomerRepository._internal();
 
   final List<CustomerModel> _customers = [];
+  final List<PackageModel> _packages = [];
   Timer? _refreshTimer;
   bool _isLoading = false;
+  bool _isLoadingPackages = false;
   String? _lastError;
 
   List<CustomerModel> get allCustomers => List.unmodifiable(_customers);
+  List<CustomerModel> get customers => allCustomers;
+  List<PackageModel> get packages => List.unmodifiable(_packages);
   bool get isLoading => _isLoading;
+  bool get isLoadingPackages => _isLoadingPackages;
   String? get lastError => _lastError;
 
+  // ==================== PENGATURAN BACKEND ====================
+
+  /// URL backend yang sedang dipakai (dari cache SettingsService).
+  String get baseUrl => SettingsService().getApiBaseUrlSync();
+
+  /// Simpan URL backend baru (dipakai untuk semua request API berikutnya).
+  Future<void> setBaseUrl(String url) async {
+    await SettingsService().setApiBaseUrl(url);
+    notifyListeners();
+  }
+
   // ==================== FETCH DATA DARI API ====================
+
+  /// Alias dari [fetchAllCustomers] untuk dipakai di dashboard Admin/Leader.
+  Future<void> fetchCustomers() => fetchAllCustomers();
+
+  /// Admin: Ambil semua paket (aktif & nonaktif) dari server.
+  Future<void> fetchPackages() async {
+    _isLoadingPackages = true;
+    notifyListeners();
+
+    try {
+      final remotePackages = await ApiService.fetchAdminPackages();
+      _packages
+        ..clear()
+        ..addAll(remotePackages);
+      _lastError = null;
+      debugPrint('[CustomerRepository] Loaded ${_packages.length} packages');
+    } catch (e) {
+      _lastError = e.toString().replaceFirst('Exception: ', '');
+      debugPrint('[CustomerRepository] Gagal fetch paket: $e');
+    } finally {
+      _isLoadingPackages = false;
+      notifyListeners();
+    }
+  }
+
+  /// Admin: Tambah paket baru.
+  Future<bool> addPackage({
+    required String name,
+    required int speedMbps,
+    required num price,
+    String description = '',
+    bool isActive = true,
+    bool isPopular = false,
+  }) async {
+    final pkg = PackageModel(
+      id: '',
+      name: name,
+      speed: PackageModel.formatSpeedLabel(speedMbps),
+      description: description,
+      price: price.round(),
+      isActive: isActive,
+      isPopular: isPopular,
+    );
+    final success = await ApiService.createPackage(pkg);
+    if (success) await fetchPackages();
+    return success;
+  }
+
+  /// Admin: Ubah data paket.
+  Future<bool> updatePackage({
+    required String id,
+    required String name,
+    required int speedMbps,
+    required num price,
+    String description = '',
+    bool isActive = true,
+    bool? isPopular,
+  }) async {
+    PackageModel? existing;
+    for (final p in _packages) {
+      if (p.id == id) {
+        existing = p;
+        break;
+      }
+    }
+    final pkg = PackageModel(
+      id: id,
+      name: name,
+      speed: PackageModel.formatSpeedLabel(speedMbps),
+      description: description,
+      price: price.round(),
+      isActive: isActive,
+      isPopular: isPopular ?? existing?.isPopular ?? false,
+    );
+    final success = await ApiService.updatePackage(pkg);
+    if (success) await fetchPackages();
+    return success;
+  }
+
+  /// Admin: Hapus paket.
+  Future<bool> deletePackage(String packageId) async {
+    final success = await ApiService.deletePackage(packageId);
+    if (success) await fetchPackages();
+    return success;
+  }
+
+  /// Admin: Hapus data pelanggan.
+  Future<bool> deleteCustomer(String customerId) async {
+    final success = await ApiService.deleteCustomer(customerId);
+    if (success) {
+      _customers.removeWhere((c) => c.id == customerId);
+      notifyListeners();
+      await fetchAllCustomers();
+    }
+    return success;
+  }
+
+  /// Admin: Ganti paket pelanggan berdasarkan nama paket.
+  /// Harga diambil otomatis dari daftar paket yang sudah dimuat.
+  Future<bool> updateCustomerPackage(
+    String customerId,
+    String newPackageName,
+  ) async {
+    CustomerModel? customer;
+    for (final c in _customers) {
+      if (c.id == customerId) {
+        customer = c;
+        break;
+      }
+    }
+    if (customer == null) return false;
+
+    if (_packages.isEmpty) await fetchPackages();
+    PackageModel? pkg;
+    for (final p in _packages) {
+      if (p.name == newPackageName) {
+        pkg = p;
+        break;
+      }
+    }
+    if (pkg == null) return false;
+
+    return changeCustomerPackage(
+      customer: customer,
+      newPackage: pkg.name,
+      newPrice: pkg.price,
+    );
+  }
+
+  /// Leader: Assign teknisi & jadwal (alias dari [scheduleAndAssignTechnician]).
+  Future<bool> assignTechnician({
+    required String customerId,
+    required String technicianName,
+    required DateTime scheduledDate,
+    required String timeSlot,
+    String? adminNotes,
+  }) {
+    return scheduleAndAssignTechnician(
+      customerId: customerId,
+      scheduledDate: scheduledDate,
+      scheduledTimeSlot: timeSlot,
+      assignedTechnician: technicianName,
+      adminNotes: (adminNotes == null || adminNotes.isEmpty) ? null : adminNotes,
+    );
+  }
 
   Future<void> fetchAllCustomers() async {
     _isLoading = true;
@@ -82,7 +245,7 @@ class CustomerRepository extends ChangeNotifier {
     return _customers.where((c) => c.status == status).toList();
   }
 
-List<CustomerModel> getJobsForTechnician(String technicianName) {
+  List<CustomerModel> getJobsForTechnician(String technicianName) {
     final target = technicianName.trim().toLowerCase();
     return _customers
         .where((c) {
@@ -97,6 +260,7 @@ List<CustomerModel> getJobsForTechnician(String technicianName) {
         })
         .toList();
   }
+
   CustomerModel? findByCodeOrPhone(String query) {
     final cleanQuery = query.trim().toLowerCase();
     try {
@@ -112,7 +276,6 @@ List<CustomerModel> getJobsForTechnician(String technicianName) {
 
   // ==================== WORKFLOW METHODS (PANGGIL API) ====================
 
-  /// Admin: Approve pendaftaran awal ATAU update status pembayaran di tahap akhir
   /// Admin: Ganti paket pelanggan kapan saja sebelum lunas tanpa mengubah status lain
   Future<bool> changeCustomerPackage({
     required CustomerModel customer,
@@ -188,7 +351,7 @@ List<CustomerModel> getJobsForTechnician(String technicianName) {
   }
 
   /// Teknisi: Submit laporan ke Leader
-  Future<bool> submitTechnicianReport({
+  Future<({bool success, String? error})> submitTechnicianReport({
     required String customerId,
     required String modemSerialNumber,
     required String odpPortUsed,
@@ -196,10 +359,13 @@ List<CustomerModel> getJobsForTechnician(String technicianName) {
     String? installationPhotoUrl,
   }) async {
     if (opticalAttenuationDbm < -25.5 || opticalAttenuationDbm > -14.0) {
-      return false;
+      return (
+        success: false,
+        error: 'Nilai redaman harus di antara -25.5 dBm hingga -14.0 dBm.',
+      );
     }
 
-    final success = await ApiService.submitTechnicianReport(
+    final result = await ApiService.submitTechnicianReport(
       customerId: customerId,
       modemSerialNumber: modemSerialNumber,
       odpPortUsed: odpPortUsed,
@@ -207,10 +373,13 @@ List<CustomerModel> getJobsForTechnician(String technicianName) {
       installationPhotoUrl: installationPhotoUrl,
     );
 
-    if (success) {
+    if (result.success) {
+      _lastError = null;
       await fetchAllCustomers();
+    } else {
+      _lastError = result.error;
     }
-    return success;
+    return result;
   }
 
   /// Leader: Approve laporan teknisi (sesuai SOP -> status Selesai)

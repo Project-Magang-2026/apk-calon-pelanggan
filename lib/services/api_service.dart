@@ -2,12 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import '../models/package_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/customer_model.dart';
+import '../models/package_model.dart';
 import 'settings_service.dart';
 
 typedef PackagePriceMap = Map<String, int>;
+typedef HeaderMap = Map<String, String>;
 
 class ApiService {
   static const String defaultProductionUrl = 'https://revisi-project.onrender.com';
@@ -47,7 +48,7 @@ class ApiService {
     await prefs.setString(_apiKeyPrefKey, apiKey.trim());
   }
 
-  static Future<Map<String, String>> _authHeaders() async {
+  static Future<HeaderMap> _authHeaders() async {
     final apiKey = await getAdminApiKey();
     return {
       'Content-Type': 'application/json',
@@ -56,10 +57,30 @@ class ApiService {
     };
   }
 
-  static Map<String, String> get _publicHeaders => const {
+  static HeaderMap get _publicHeaders => const {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
       };
+
+  static String _extractServerError(http.Response response) {
+    String msg = 'HTTP ${response.statusCode}';
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map) {
+        final detail =
+            decoded['error'] ?? decoded['message'] ?? decoded['detail'];
+        if (detail != null && detail.toString().trim().isNotEmpty) {
+          msg = 'HTTP ${response.statusCode}: ${detail.toString().trim()}';
+        }
+      }
+    } catch (_) {
+      final raw = response.body.trim();
+      if (raw.isNotEmpty && raw.length <= 180) {
+        msg = 'HTTP ${response.statusCode}: $raw';
+      }
+    }
+    return msg;
+  }
 
   static List<CustomerModel> _parseCustomerList(String responseBody) {
     final decoded = jsonDecode(responseBody);
@@ -122,7 +143,9 @@ class ApiService {
       return _parseCustomerList(response.body);
     }
     if (response.statusCode == 401) {
-      throw Exception('HTTP 401: X-API-Key tidak cocok dengan ADMIN_API_KEY di Render');
+      throw Exception(
+        'HTTP 401: X-API-Key tidak cocok dengan ADMIN_API_KEY di Render',
+      );
     }
     throw Exception('HTTP ${response.statusCode} pada $url');
   }
@@ -192,7 +215,7 @@ class ApiService {
         }
         return result;
       }
-   debugPrint('[ApiService] fetchPackages status: ${response.statusCode}');
+      debugPrint('[ApiService] fetchPackages status: ${response.statusCode}');
     } catch (e) {
       debugPrint('[ApiService] fetchPackages error: $e');
     }
@@ -216,7 +239,7 @@ class ApiService {
           : (decoded is Map ? (decoded['data'] ?? decoded['packages']) : null);
       if (rawList is! List) return [];
       return rawList
-          .whereType()
+          .whereType<Map>()
           .map((e) => PackageModel.fromJson(Map<String, dynamic>.from(e)))
           .toList();
     }
@@ -279,6 +302,27 @@ class ApiService {
     }
   }
 
+  /// Admin: Hapus data pelanggan
+  static Future<bool> deleteCustomer(String customerId) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final response = await http
+          .delete(
+            Uri.parse('$baseUrl/api/admin/customers/$customerId'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 30));
+      debugPrint(
+        '[ApiService] DELETE customer $customerId -> ${response.statusCode}',
+      );
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] deleteCustomer error: $e');
+      return false;
+    }
+  }
+
   /// Admin: Approve pendaftaran awal ATAU update status pembayaran di akhir
   static Future<bool> verifyPayment({
     required String customerId,
@@ -317,7 +361,7 @@ class ApiService {
             headers: headers,
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 45));
 
       debugPrint('[ApiService] PUT verify-payment -> ${response.statusCode}');
       return response.statusCode >= 200 && response.statusCode < 300;
@@ -357,7 +401,7 @@ class ApiService {
             headers: headers,
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 45));
 
       debugPrint('[ApiService] PUT schedule -> ${response.statusCode}');
       return response.statusCode >= 200 && response.statusCode < 300;
@@ -372,14 +416,17 @@ class ApiService {
     try {
       final baseUrl = await _getBaseUrl();
       final headers = await _authHeaders();
+      final encodedId = Uri.encodeComponent(customerId.trim());
       final response = await http
           .put(
-            Uri.parse('$baseUrl/api/technician/jobs/$customerId/start'),
+            Uri.parse('$baseUrl/api/technician/jobs/$encodedId/start'),
             headers: headers,
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 45));
 
-      debugPrint('[ApiService] PUT start -> ${response.statusCode}');
+      debugPrint(
+        '[ApiService] PUT start -> ${response.statusCode}: ${response.body}',
+      );
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (e) {
       debugPrint('[ApiService] startInstallation error: $e');
@@ -388,13 +435,21 @@ class ApiService {
   }
 
   /// Teknisi: Kirim laporan redaman OPM, SN Modem, dan foto bukti ke Leader
-  static Future<bool> submitTechnicianReport({
+  static Future<({bool success, String? error})> submitTechnicianReport({
     required String customerId,
     required String modemSerialNumber,
     required String odpPortUsed,
     required double opticalAttenuationDbm,
     String? installationPhotoUrl,
   }) async {
+    final cleanId = customerId.trim();
+    if (cleanId.isEmpty) {
+      return (
+        success: false,
+        error: 'ID pelanggan tidak ditemukan. Muat ulang halaman lalu coba lagi.',
+      );
+    }
+
     try {
       final baseUrl = await _getBaseUrl();
       final headers = await _authHeaders();
@@ -406,24 +461,47 @@ class ApiService {
         'optical_attenuation_dbm': opticalAttenuationDbm,
         'opticalAttenuationDbm': opticalAttenuationDbm,
       };
-      if (installationPhotoUrl != null) {
-        body['installation_photo_url'] = installationPhotoUrl;
+
+      if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
         body['installationPhotoUrl'] = installationPhotoUrl;
+        if (installationPhotoUrl.length < 250000) {
+          body['installation_photo_url'] = installationPhotoUrl;
+        }
       }
+
+      final encodedId = Uri.encodeComponent(cleanId);
+      final url = '$baseUrl/api/technician/jobs/$encodedId/submit-report';
+      final encodedBody = jsonEncode(body);
+
+      debugPrint(
+        '[ApiService] PUT $url (payload: ${(encodedBody.length / 1024).toStringAsFixed(1)} KB)',
+      );
 
       final response = await http
           .put(
-            Uri.parse('$baseUrl/api/technician/jobs/$customerId/submit-report'),
+            Uri.parse(url),
             headers: headers,
-            body: jsonEncode(body),
+            body: encodedBody,
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 60));
 
-      debugPrint('[ApiService] PUT submit-report -> ${response.statusCode}');
-      return response.statusCode >= 200 && response.statusCode < 300;
+      debugPrint(
+        '[ApiService] PUT submit-report -> ${response.statusCode}: ${response.body}',
+      );
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return (success: true, error: null);
+      }
+
+      return (success: false, error: _extractServerError(response));
+    } on TimeoutException {
+      return (
+        success: false,
+        error: 'Waktu koneksi habis (timeout). Server Render sedang bangun atau sinyal lambat, coba kirim ulang.',
+      );
     } catch (e) {
       debugPrint('[ApiService] submitTechnicianReport error: $e');
-      return false;
+      return (success: false, error: 'Gagal terhubung ke server: $e');
     }
   }
 
@@ -447,7 +525,7 @@ class ApiService {
             headers: headers,
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 45));
 
       debugPrint('[ApiService] PUT approve -> ${response.statusCode}');
       return response.statusCode >= 200 && response.statusCode < 300;
@@ -478,7 +556,7 @@ class ApiService {
             headers: headers,
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 45));
 
       debugPrint('[ApiService] PUT request-revision -> ${response.statusCode}');
       return response.statusCode >= 200 && response.statusCode < 300;

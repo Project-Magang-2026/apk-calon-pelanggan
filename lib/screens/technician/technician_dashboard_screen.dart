@@ -25,21 +25,25 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
   final CustomerRepository _repository = CustomerRepository();
   final AuthService _authService = AuthService();
   late TabController _tabController;
+  String? _startingJobId;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(_onTabChanged);
 
-    // Load jobs teknisi dari API
     _repository.fetchJobsForTechnician(widget.technicianName);
-
-    // Auto-refresh setiap 15 detik
     _repository.startAutoRefresh(technicianName: widget.technicianName);
+  }
+
+  void _onTabChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     _repository.stopAutoRefresh();
     super.dispose();
@@ -88,17 +92,60 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
       )) {
         return;
       }
-    } catch (_) {
-      // Ditangani oleh pesan error di bawah
-    }
+    } catch (_) {}
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Tidak dapat membuka Maps. Koordinat: ${job.latitude}, ${job.longitude}',
+            'Koordinat lokasi: ${job.latitude}, ${job.longitude}',
           ),
-          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
+  }
+
+  Future<void> _contactCustomer(CustomerModel job) async {
+    String digits = job.phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.startsWith('0')) {
+      digits = '62${digits.substring(1)}';
+    }
+    final message = Uri.encodeComponent(
+      'Halo ${job.fullName}, kami dari tim teknisi PT Mitra Media Data sedang menuju lokasi pemasangan internet Anda.',
+    );
+    final waUri = Uri.parse('https://wa.me/$digits?text=$message');
+    final telUri = Uri.parse('tel:${job.phoneNumber}');
+
+    try {
+      if (await launchUrl(waUri, mode: LaunchMode.externalApplication)) return;
+      if (await launchUrl(telUri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {}
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Nomor pelanggan: ${job.phoneNumber}')),
+      );
+    }
+  }
+
+  Future<void> _handleStartInstallation(CustomerModel job) async {
+    setState(() => _startingJobId = job.id);
+    final ok = await _repository.startInstallation(job.id);
+    if (!mounted) return;
+    setState(() => _startingJobId = null);
+
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppConstants.brandNavy,
+          content: Text('Instalasi ${job.fullName} dimulai.'),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppConstants.brandRed,
+          content: Text('Gagal memulai instalasi. Periksa koneksi server.'),
         ),
       );
     }
@@ -108,33 +155,34 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.logout_rounded, color: Colors.redAccent),
-            SizedBox(width: 10),
-            Text(
-              'Konfirmasi Keluar',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-          ],
+        title: const Text(
+          'Keluar dari Akun?',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.3,
+          ),
         ),
         content: Text(
-          'Apakah Anda yakin ingin keluar dari akun ${widget.technicianName}?',
-          style: const TextStyle(fontSize: 13),
+          'Sesi ${widget.technicianName} akan diakhiri dari perangkat ini.',
+          style: const TextStyle(
+            fontSize: 13,
+            color: AppConstants.textSecondary,
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal', style: TextStyle(color: Colors.grey)),
+            child: const Text(
+              'Batal',
+              style: TextStyle(color: AppConstants.textSecondary),
+            ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
+              backgroundColor: AppConstants.brandRed,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
+              minimumSize: const Size(88, 40),
             ),
             onPressed: () {
               Navigator.pop(ctx);
@@ -177,6 +225,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
 
             return order(a.status).compareTo(order(b.status));
           });
+
         final revisionJobs = jobs
             .where(
               (j) =>
@@ -184,25 +233,23 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
                   j.status == CustomerStatus.progresInstalasi,
             )
             .toList();
+
         final activeJobs = jobs
             .where((j) => j.status != CustomerStatus.selesai)
             .length;
 
         return Scaffold(
-          backgroundColor: AppConstants.backgroundColor,
+          backgroundColor: AppConstants.canvasBackground,
           appBar: AppBar(
-            backgroundColor: const Color(0xFFE4EAF4),
-            foregroundColor: AppConstants.primaryColor,
-            elevation: 0,
-            titleSpacing: 14,
+            titleSpacing: 16,
             title: Row(
               children: [
                 Image.asset(
                   'assets/images/logo_mimedia.png',
-                  height: 34,
+                  height: 30,
                   fit: BoxFit.contain,
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -210,29 +257,31 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
                       Text(
                         widget.technicianName,
                         style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: AppConstants.primaryColor,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                          color: AppConstants.textPrimary,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
+                      const SizedBox(height: 1),
                       Row(
                         children: [
                           Container(
                             width: 6,
                             height: 6,
                             decoration: const BoxDecoration(
-                              color: Colors.green,
+                              color: AppConstants.statusSuccess,
                               shape: BoxShape.circle,
                             ),
                           ),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: 5),
                           const Text(
-                            'Field Ops Teknisi',
+                            'Field Operations',
                             style: TextStyle(
-                              fontSize: 10,
-                              color: AppConstants.secondaryColor,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: AppConstants.textSecondary,
                             ),
                           ),
                         ],
@@ -244,89 +293,123 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
             ),
             actions: [
               IconButton(
-                tooltip: 'Keluar / Logout',
+                tooltip: 'Muat Ulang',
                 icon: const Icon(
-                  Icons.logout_rounded,
-                  color: AppConstants.secondaryColor,
+                  Icons.refresh_rounded,
                   size: 20,
+                  color: AppConstants.textSecondary,
                 ),
-                onPressed: _confirmLogout,
+                onPressed: () =>
+                    _repository.fetchJobsForTechnician(widget.technicianName),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: IconButton(
+                  tooltip: 'Keluar',
+                  icon: const Icon(
+                    Icons.logout_rounded,
+                    size: 20,
+                    color: AppConstants.brandRed,
+                  ),
+                  onPressed: _confirmLogout,
+                ),
               ),
             ],
           ),
           body: Column(
             children: [
-              // Banner Info Tugas Hari Ini
+              // Header Ringkas + iOS Segmented Control
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                color: Colors.white,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                color: AppConstants.surfacePrimary,
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Daftar Penugasan Instalasi',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF1E293B),
-                            ),
-                            overflow: TextOverflow.ellipsis,
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Penugasan Instalasi',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.35,
+                                  color: AppConstants.textPrimary,
+                                ),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Penarikan kabel drop core & ukur redaman OPM',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppConstants.textSecondary,
+                                ),
+                              ),
+                            ],
                           ),
-                          Text(
-                            'Selesaikan penarikan kabel & input redaman optik',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Colors.grey.shade600,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: activeJobs > 0
-                            ? const Color(0xFFE0F2FE)
-                            : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: activeJobs > 0
-                              ? const Color(0xFF7DD3FC)
-                              : Colors.transparent,
                         ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.assignment_outlined,
-                            size: 14,
+                        const SizedBox(width: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
                             color: activeJobs > 0
-                                ? const Color(0xFF0284C7)
-                                : Colors.grey,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '$activeJobs Tugas Aktif',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
+                                ? AppConstants.brandNavySoft
+                                : AppConstants.surfaceSecondary,
+                            borderRadius:
+                                BorderRadius.circular(AppStyle.radiusPill),
+                            border: Border.all(
                               color: activeJobs > 0
-                                  ? const Color(0xFF0284C7)
-                                  : Colors.grey,
+                                  ? AppConstants.brandNavy
+                                      .withValues(alpha: 0.2)
+                                  : AppConstants.hairlineBorder,
+                            ),
+                          ),
+                          child: Text(
+                            '$activeJobs Aktif',
+                            style: AppStyle.tabularNumber.copyWith(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: activeJobs > 0
+                                  ? AppConstants.brandNavy
+                                  : AppConstants.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Segmented Control Ala SwiftUI
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: AppConstants.canvasBackground,
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(color: AppConstants.hairlineBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _buildSegmentItem(
+                              index: 0,
+                              label: 'Baru Dijadwalkan',
+                              count: newScheduledJobs.length,
+                              badgeAlert: false,
+                            ),
+                          ),
+                          const SizedBox(width: 3),
+                          Expanded(
+                            child: _buildSegmentItem(
+                              index: 1,
+                              label: 'Revisi Leader',
+                              count: revisionJobs.length,
+                              badgeAlert: revisionJobs.isNotEmpty,
                             ),
                           ),
                         ],
@@ -335,117 +418,26 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
                   ],
                 ),
               ),
-              const Divider(height: 1, thickness: 1),
+              const Divider(height: 1),
 
-              // Kategori Tugas Teknisi (2 Tab: Baru Dijadwalkan & Revisi Leader)
-              Container(
-                color: Colors.white,
-                child: TabBar(
-                  controller: _tabController,
-                  labelColor: AppConstants.primaryColor,
-                  unselectedLabelColor: Colors.grey.shade600,
-                  indicatorColor: AppConstants.secondaryColor,
-                  indicatorWeight: 3,
-                  labelStyle: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  unselectedLabelStyle: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  tabs: [
-                    Tab(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Flexible(
-                            child: Text(
-                              'Baru Dijadwalkan',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE0F2FE),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              '${newScheduledJobs.length}',
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF0284C7),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Tab(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Flexible(
-                            child: Text(
-                              'Revisi Leader',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: revisionJobs.isNotEmpty
-                                  ? const Color(0xFFFEE2E2)
-                                  : const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              '${revisionJobs.length}',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: revisionJobs.isNotEmpty
-                                    ? const Color(0xFFDC2626)
-                                    : Colors.grey.shade600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1, thickness: 1),
-
-              // List Tugas Teknisi per Kategori
+              // Daftar Tugas per Kategori
               Expanded(
                 child: TabBarView(
                   controller: _tabController,
                   children: [
                     _buildJobList(
                       jobList: newScheduledJobs,
-                      emptyIcon: Icons.assignment_turned_in_rounded,
-                      emptyTitle: 'Belum Ada Jadwal Instalasi Baru',
+                      emptyIcon: Icons.assignment_turned_in_outlined,
+                      emptyTitle: 'Belum Ada Jadwal Baru',
                       emptySubtitle:
-                          'Jadwal akan muncul secara otomatis setelah Leader menjadwalkan instalasi.',
+                          'Penugasan akan tampil otomatis setelah Leader menjadwalkan instalasi.',
                     ),
                     _buildJobList(
                       jobList: revisionJobs,
-                      emptyIcon: Icons.fact_check_outlined,
-                      emptyTitle: 'Tidak Ada Tugas Revisi',
+                      emptyIcon: Icons.verified_outlined,
+                      emptyTitle: 'Tidak Ada Revisi',
                       emptySubtitle:
-                          'Laporan pemasangan yang dikembalikan Leader untuk perbaikan akan tampil di kategori ini.',
+                          'Laporan pemasangan yang dikembalikan Leader untuk perbaikan akan tampil di sini.',
                     ),
                   ],
                 ),
@@ -457,6 +449,78 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
     );
   }
 
+  Widget _buildSegmentItem({
+    required int index,
+    required String label,
+    required int count,
+    required bool badgeAlert,
+  }) {
+    final bool isSelected = _tabController.index == index;
+
+    return GestureDetector(
+      onTap: () {
+        _tabController.animateTo(index);
+        setState(() {});
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? AppConstants.surfacePrimary : Colors.transparent,
+          borderRadius: BorderRadius.circular(8.5),
+          border: isSelected
+              ? Border.all(color: AppConstants.hairlineBorder, width: 0.8)
+              : null,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                  letterSpacing: -0.15,
+                  color: isSelected
+                      ? AppConstants.textPrimary
+                      : AppConstants.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: badgeAlert
+                    ? AppConstants.brandRed
+                    : isSelected
+                        ? AppConstants.brandNavySoft
+                        : AppConstants.hairlineBorder.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(AppStyle.radiusPill),
+              ),
+              child: Text(
+                '$count',
+                style: AppStyle.tabularNumber.copyWith(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: badgeAlert
+                      ? Colors.white
+                      : isSelected
+                          ? AppConstants.brandNavy
+                          : AppConstants.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildJobList({
     required List<CustomerModel> jobList,
     required IconData emptyIcon,
@@ -465,33 +529,391 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
   }) {
     if (jobList.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade100,
-                shape: BoxShape.circle,
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: AppConstants.surfacePrimary,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppConstants.hairlineBorder),
+                ),
+                child: Icon(
+                  emptyIcon,
+                  size: 26,
+                  color: AppConstants.textTertiary,
+                ),
               ),
-              child: Icon(emptyIcon, size: 48, color: Colors.grey.shade400),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              emptyTitle,
-              style: const TextStyle(
-                color: Color(0xFF1E293B),
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
+              const SizedBox(height: 14),
+              Text(
+                emptyTitle,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.2,
+                  color: AppConstants.textPrimary,
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: Text(
+              const SizedBox(height: 4),
+              Text(
                 emptySubtitle,
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  color: AppConstants.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      color: AppConstants.brandNavy,
+      onRefresh: () =>
+          _repository.fetchJobsForTechnician(widget.technicianName),
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: jobList.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        itemBuilder: (context, index) => _buildJobCard(jobList[index]),
+      ),
+    );
+  }
+
+  Widget _buildJobCard(CustomerModel job) {
+    final bool isRevision =
+        job.needsRevision && job.status == CustomerStatus.progresInstalasi;
+    final bool isStartingThis = _startingJobId == job.id;
+    final Color statusColor =
+        isRevision ? AppConstants.brandRed : job.status.color;
+    final String statusLabel =
+        isRevision ? 'Perlu Revisi' : job.status.label;
+
+    return Container(
+      decoration: AppStyle.card(
+        borderColor: isRevision
+            ? AppConstants.brandRed.withValues(alpha: 0.45)
+            : AppConstants.hairlineBorder,
+        borderWidth: isRevision ? 1.2 : 1.0,
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Baris 1: Nama Pelanggan + Indikator Status Minimalis
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  job.fullName,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.25,
+                    color: AppConstants.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isRevision
+                      ? AppConstants.brandRedSoft
+                      : job.status.badgeBackgroundColor,
+                  borderRadius: BorderRadius.circular(AppStyle.radiusPill),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      statusLabel,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: statusColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+
+          // Baris 2: Paket Layanan & Jadwal dalam satu baris bersih
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            runSpacing: 2,
+            children: [
+              Text(
+                job.selectedPackage,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppConstants.brandNavy,
+                ),
+              ),
+              const Text(
+                '•',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppConstants.textTertiary,
+                ),
+              ),
+              Text(
+                _formatSchedule(job),
+                style: AppStyle.tabularNumber.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: AppConstants.textSecondary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          // Baris 3: Alamat Pemasangan
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.location_on_outlined,
+                  size: 15,
+                  color: AppConstants.textTertiary,
+                ),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  job.address,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    height: 1.35,
+                    color: AppConstants.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          // Catatan Leader (Opsional)
+          if (job.adminNotes != null && job.adminNotes!.trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: AppStyle.groupedWell(),
+              child: Text(
+                'Catatan Leader: ${job.adminNotes!.trim()}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  height: 1.35,
+                  color: AppConstants.textSecondary,
+                ),
+              ),
+            ),
+          ],
+
+          // Catatan Revisi Leader (Jika Dikembalikan)
+          if (isRevision) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppConstants.brandRedSoft,
+                borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+                border: Border.all(
+                  color: AppConstants.brandRed.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Alasan Revisi Leader',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppConstants.brandRed,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    (job.adminFeedback != null &&
+                            job.adminFeedback!.trim().isNotEmpty)
+                        ? job.adminFeedback!.trim()
+                        : 'Mohon periksa ulang hasil instalasi & kirim laporan kembali.',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      height: 1.35,
+                      color: AppConstants.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 14),
+          const Divider(height: 1),
+          const SizedBox(height: 12),
+
+          // Baris 4: Tombol Ikon Maps & Telepon + 1 Aksi Utama Lebar
+          Row(
+            children: [
+              _buildQuickActionIcon(
+                icon: Icons.near_me_outlined,
+                tooltip: 'Buka Google Maps',
+                onTap: () => _openMaps(job),
+              ),
+              const SizedBox(width: 8),
+              _buildQuickActionIcon(
+                icon: Icons.call_outlined,
+                tooltip: 'Hubungi Pelanggan (${job.phoneNumber})',
+                onTap: () => _contactCustomer(job),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: _buildPrimaryAction(job, isRevision, isStartingThis)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickActionIcon({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: AppConstants.surfaceSecondary,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+          side: const BorderSide(color: AppConstants.hairlineBorder),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+          onTap: onTap,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Icon(
+              icon,
+              size: 19,
+              color: AppConstants.brandNavy,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPrimaryAction(
+    CustomerModel job,
+    bool isRevision,
+    bool isStartingThis,
+  ) {
+    if (job.status == CustomerStatus.dijadwalkan) {
+      return SizedBox(
+        height: 44,
+        child: ElevatedButton.icon(
+          onPressed: isStartingThis ? null : () => _handleStartInstallation(job),
+          icon: isStartingThis
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Icon(Icons.play_arrow_rounded, size: 18),
+          label: Text(isStartingThis ? 'Memulai...' : 'Mulai Instalasi'),
+        ),
+      );
+    }
+
+    if (job.status == CustomerStatus.progresInstalasi) {
+      return SizedBox(
+        height: 44,
+        child: ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            backgroundColor:
+                isRevision ? AppConstants.brandRed : AppConstants.brandNavy,
+            foregroundColor: Colors.white,
+          ),
+          icon: Icon(
+            isRevision ? Icons.edit_note_rounded : Icons.tune_rounded,
+            size: 18,
+          ),
+          label: Text(
+            isRevision ? 'Perbaiki Laporan' : 'Input Redaman',
+          ),
+          onPressed: () {
+            showModalBottomSheet(
+              context: context,
+              isScrollControlled: true,
+              builder: (_) => SmartQualityCheckSheet(customer: job),
+            );
+          },
+        ),
+      );
+    }
+
+    if (job.status == CustomerStatus.menungguVerifikasi) {
+      return Container(
+        height: 44,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: AppConstants.statusWarningBg,
+          borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+        ),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.schedule_rounded,
+              size: 16,
+              color: AppConstants.statusWarning,
+            ),
+            SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                'Menunggu Verifikasi Leader',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppConstants.statusWarning,
+                ),
               ),
             ),
           ],
@@ -499,419 +921,35 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(14),
-      itemCount: jobList.length,
-      itemBuilder: (context, index) => _buildJobCard(jobList[index]),
-    );
-  }
-
-  Widget _buildJobCard(CustomerModel job) {
-    final bool isRevision =
-        job.needsRevision && job.status == CustomerStatus.progresInstalasi;
-
-    return Card(
-      elevation: 2,
-      shadowColor: Colors.black.withValues(alpha: 0.06),
-      margin: const EdgeInsets.only(bottom: 14),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isRevision ? const Color(0xFFFCA5A5) : Colors.grey.shade200,
-            width: isRevision ? 1.5 : 1,
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: AppConstants.statusSuccessBg,
+        borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.check_circle_rounded,
+            size: 16,
+            color: AppConstants.statusSuccess,
           ),
-        ),
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Status baris atas: Tanggal & Jam + Status Lifecycle
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.event_note_rounded,
-                        size: 14,
-                        color: Colors.orange,
-                      ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          _formatSchedule(job),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 11,
-                            color: Colors.orange,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isRevision
-                        ? const Color(0xFFFEE2E2)
-                        : job.status.color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isRevision ? Icons.edit_note_rounded : job.status.icon,
-                        size: 12,
-                        color: isRevision
-                            ? const Color(0xFFDC2626)
-                            : job.status.color,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        isRevision ? 'Perlu Revisi' : job.status.label,
-                        style: TextStyle(
-                          color: isRevision
-                              ? const Color(0xFFDC2626)
-                              : job.status.color,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 10,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-
-            // Nama Pelanggan
-            Text(
-              job.fullName,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF0F172A),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              'Selesai • ${job.opticalAttenuationDbm ?? 0} dBm',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppStyle.tabularNumber.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppConstants.statusSuccess,
               ),
             ),
-            const SizedBox(height: 4),
-
-            // Paket Internet & Telepon
-            Row(
-              children: [
-                const Icon(
-                  Icons.wifi_rounded,
-                  size: 14,
-                  color: Color(0xFF0077B6),
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    job.selectedPackage,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF0077B6),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 3),
-            Row(
-              children: [
-                const Icon(
-                  Icons.phone_iphone_rounded,
-                  size: 13,
-                  color: Colors.grey,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  job.phoneNumber,
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-
-            // Alamat Lengkap
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(
-                  Icons.location_on_outlined,
-                  size: 14,
-                  color: Colors.redAccent,
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    job.address,
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade800),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            // Catatan Leader (tampil hanya jika diisi)
-            if (job.adminNotes != null && job.adminNotes!.trim().isNotEmpty) ...[
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(
-                      Icons.sticky_note_2_outlined,
-                      size: 14,
-                      color: Color(0xFF0077B6),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Catatan Leader: ${job.adminNotes}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Colors.grey.shade800,
-                          fontStyle: FontStyle.italic,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-
-            if (isRevision) ...[
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEF2F2),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFFCA5A5)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.report_problem_rounded,
-                          size: 14,
-                          color: Color(0xFFDC2626),
-                        ),
-                        SizedBox(width: 6),
-                        Text(
-                          'Catatan Revisi dari Leader',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFFDC2626),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      (job.adminFeedback != null &&
-                              job.adminFeedback!.isNotEmpty)
-                          ? job.adminFeedback!
-                          : 'Mohon periksa ulang hasil instalasi & kirim laporan kembali.',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF7F1D1D),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-
-            // Tombol Navigasi Google Maps & Aksi Pekerjaan
-            Row(
-              children: [
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF0077B6),
-                    side: const BorderSide(color: Color(0xFF90E0EF)),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                  ),
-                  icon: const Icon(Icons.directions_rounded, size: 15),
-                  label: const Text(
-                    'Buka Maps',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                  ),
-                  onPressed: () => _openMaps(job),
-                ),
-                const Spacer(),
-
-                if (job.status == CustomerStatus.dijadwalkan)
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF9D4EDD),
-                      foregroundColor: Colors.white,
-                      elevation: 1,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                    ),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                    label: const Text(
-                      'Mulai Instalasi',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    onPressed: () {
-                      _repository.startInstallation(job.id);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Pekerjaan instalasi untuk ${job.fullName} dimulai!',
-                          ),
-                          backgroundColor: const Color(0xFF9D4EDD),
-                        ),
-                      );
-                    },
-                  )
-                else if (job.status == CustomerStatus.progresInstalasi)
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isRevision
-                          ? const Color(0xFFDC2626)
-                          : const Color(0xFF2EA043),
-                      foregroundColor: Colors.white,
-                      elevation: 1,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                    ),
-                    icon: Icon(
-                      isRevision ? Icons.edit_note_rounded : Icons.send_rounded,
-                      size: 16,
-                    ),
-                    label: Text(
-                      isRevision
-                          ? 'Perbaiki & Kirim Ulang'
-                          : 'Input Redaman & Kirim',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    onPressed: () {
-                      showModalBottomSheet(
-                        context: context,
-                        isScrollControlled: true,
-                        shape: const RoundedRectangleBorder(
-                          borderRadius: BorderRadius.vertical(
-                            top: Radius.circular(20),
-                          ),
-                        ),
-                        builder: (_) => SmartQualityCheckSheet(customer: job),
-                      );
-                    },
-                  )
-                else if (job.status == CustomerStatus.menungguVerifikasi)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF3C7),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFFCD34D)),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.hourglass_bottom_rounded,
-                          size: 13,
-                          color: Color(0xFFB45309),
-                        ),
-                        SizedBox(width: 4),
-                        Text(
-                          'Menunggu Verifikasi Leader',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFFB45309),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else if (job.status == CustomerStatus.selesai)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFDCFCE7),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFF86EFAC)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.verified_rounded,
-                          size: 13,
-                          color: Color(0xFF15803D),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Selesai (${job.opticalAttenuationDbm} dBm)',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF15803D),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

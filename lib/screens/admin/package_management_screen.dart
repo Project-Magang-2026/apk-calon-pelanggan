@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../models/package_model.dart';
-import '../../services/api_service.dart';
+import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
 
 class PackageManagementScreen extends StatefulWidget {
@@ -12,457 +12,692 @@ class PackageManagementScreen extends StatefulWidget {
 }
 
 class _PackageManagementScreenState extends State<PackageManagementScreen> {
-  List<PackageModel> _packages = [];
-  bool _isLoading = true;
-  String? _errorMessage;
+  final CustomerRepository _repository = CustomerRepository();
 
   @override
   void initState() {
     super.initState();
-    _loadPackages();
+    _repository.fetchPackages();
   }
 
-  Future<void> _loadPackages() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
-    try {
-      final list = await ApiService.fetchAdminPackages();
-      if (!mounted) return;
-      setState(() {
-        _packages = list;
-        _isLoading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = e.toString().replaceFirst('Exception: ', '');
-        _isLoading = false;
-      });
+  String _formatSpeedDisplay(int speedMbps) {
+    if (speedMbps >= 1000) {
+      final gbps = speedMbps / 1000.0;
+      if (speedMbps % 1000 == 0) {
+        return '${gbps.toInt()} Gbps';
+      }
+      final formatted = gbps.toStringAsFixed(gbps * 10 % 1 == 0 ? 1 : 2);
+      return '$formatted Gbps';
     }
+    return '$speedMbps Mbps';
   }
 
-  void _openPackageForm({PackageModel? existing}) {
-    final nameController = TextEditingController(text: existing?.name ?? '');
-    final speedController = TextEditingController(text: existing?.speed ?? '');
-    final priceController = TextEditingController(
-      text: existing != null && existing.price > 0
-          ? existing.price.toString()
+  String _formatRupiah(num value) {
+    final intVal = value.round();
+    final str = intVal.toString();
+    final buffer = StringBuffer();
+    for (int i = 0; i < str.length; i++) {
+      final reversedIndex = str.length - i;
+      if (i > 0 && reversedIndex % 3 == 0) {
+        buffer.write('.');
+      }
+      buffer.write(str[i]);
+    }
+    return 'Rp $buffer';
+  }
+
+  void _openPackageFormSheet({PackageModel? existing}) {
+    final bool isEdit = existing != null;
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final speedCtrl = TextEditingController(
+      text: existing != null
+          ? (existing.speedMbps >= 1000 && existing.speedMbps % 1000 == 0
+              ? (existing.speedMbps ~/ 1000).toString()
+              : existing.speedMbps.toString())
           : '',
     );
-    final descController =
-        TextEditingController(text: existing?.description ?? '');
-    bool isPopular = existing?.isPopular ?? false;
+    final priceCtrl = TextEditingController(
+      text: existing != null ? existing.price.toInt().toString() : '',
+    );
+    final descCtrl = TextEditingController(text: existing?.description ?? '');
+
+    String speedUnit = (existing != null &&
+            existing.speedMbps >= 1000 &&
+            existing.speedMbps % 1000 == 0)
+        ? 'Gbps'
+        : 'Mbps';
     bool isActive = existing?.isActive ?? true;
-    bool isSaving = false;
+    bool isSubmitting = false;
 
-    showDialog(
+    showModalBottomSheet(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            existing == null ? 'Tambah Paket Website' : 'Edit Paket Website',
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  style: const TextStyle(fontSize: 13),
-                  decoration: const InputDecoration(
-                    labelText: 'Nama Paket *',
-                    hintText: 'Contoh: 30 Mbps Hemat Rumah',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: speedController,
-                  style: const TextStyle(fontSize: 13),
-                  decoration: const InputDecoration(
-                    labelText: 'Kecepatan',
-                    hintText: 'Contoh: 30 Mbps',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: priceController,
-                  keyboardType: TextInputType.number,
-                  style: const TextStyle(fontSize: 13),
-                  decoration: const InputDecoration(
-                    labelText: 'Harga per Bulan (Rp) *',
-                    hintText: 'Contoh: 230000',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: descController,
-                  maxLines: 2,
-                  style: const TextStyle(fontSize: 12),
-                  decoration: const InputDecoration(
-                    labelText: 'Keterangan / Fitur Singkat',
-                    hintText: 'Contoh: Unlimited FUP, Cocok 4-6 Perangkat',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text(
-                    'Tandai Paket Populer',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                  value: isPopular,
-                  activeThumbColor: AppConstants.secondaryColor,
-                  onChanged: (val) => setDialogState(() => isPopular = val),
-                ),
-                SwitchListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text(
-                    'Tampilkan di Website',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                  value: isActive,
-                  activeThumbColor: AppConstants.primaryColor,
-                  onChanged: (val) => setDialogState(() => isActive = val),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: isSaving ? null : () => Navigator.pop(ctx),
-              child: const Text('Batal', style: TextStyle(color: Colors.grey)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppConstants.primaryColor,
-                foregroundColor: Colors.white,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 12,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
               ),
-              onPressed: isSaving
-                  ? null
-                  : () async {
-                      final name = nameController.text.trim();
-                      final price = int.tryParse(
-                            priceController.text.replaceAll(RegExp(r'[^0-9]'), ''),
-                          ) ??
-                          0;
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 16),
+                        decoration: BoxDecoration(
+                          color: AppConstants.hairlineBorderStrong,
+                          borderRadius:
+                              BorderRadius.circular(AppStyle.radiusPill),
+                        ),
+                      ),
+                    ),
+                    Text(
+                      isEdit ? 'Edit Paket Internet' : 'Tambah Paket Baru',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
+                        color: AppConstants.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Perubahan paket langsung disinkronkan ke formulir registrasi pelanggan.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppConstants.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
 
-                      if (name.isEmpty || price <= 0) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content:
-                                Text('Nama paket dan harga wajib diisi valid.'),
-                            backgroundColor: Colors.orange,
-                          ),
-                        );
-                        return;
-                      }
+                    // Nama Paket
+                    const Text(
+                      'Nama Paket',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppConstants.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        hintText: 'Contoh: Mi-Home 50 Mbps',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
 
-                      setDialogState(() => isSaving = true);
-                      final payload = PackageModel(
-                        id: existing?.id ?? '',
-                        name: name,
-                        speed: speedController.text.trim(),
-                        description: descController.text.trim(),
-                        price: price,
-                        isPopular: isPopular,
-                        isActive: isActive,
-                      );
-
-                      final ok = existing == null
-                          ? await ApiService.createPackage(payload)
-                          : await ApiService.updatePackage(payload);
-
-                      if (!mounted) return;
-                      if (ok) {
-                        Navigator.pop(ctx);
-                        await _loadPackages();
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              existing == null
-                                  ? 'Paket baru berhasil ditambahkan ke website.'
-                                  : 'Perubahan paket berhasil disimpan.',
+                    // Kecepatan + Satuan Mbps / Gbps
+                    const Text(
+                      'Kecepatan Bandwidth',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppConstants.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: speedCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
                             ),
-                            backgroundColor: Colors.green,
+                            style: AppStyle.tabularNumber,
+                            decoration: InputDecoration(
+                              hintText: speedUnit == 'Gbps' ? '1' : '50',
+                            ),
                           ),
-                        );
-                      } else {
-                        setDialogState(() => isSaving = false);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Gagal menyimpan paket ke server.'),
-                            backgroundColor: Colors.redAccent,
+                        ),
+                        const SizedBox(width: 10),
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            color: AppConstants.canvasBackground,
+                            borderRadius:
+                                BorderRadius.circular(AppStyle.radiusControl),
+                            border: Border.all(
+                              color: AppConstants.hairlineBorder,
+                            ),
                           ),
-                        );
-                      }
-                    },
-              child: Text(isSaving ? 'Menyimpan...' : 'Simpan'),
-            ),
-          ],
-        ),
-      ),
+                          child: Row(
+                            children: ['Mbps', 'Gbps'].map((unit) {
+                              final selected = speedUnit == unit;
+                              return GestureDetector(
+                                onTap: () =>
+                                    setSheetState(() => speedUnit = unit),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? AppConstants.surfacePrimary
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: selected
+                                        ? Border.all(
+                                            color: AppConstants.hairlineBorder,
+                                          )
+                                        : null,
+                                  ),
+                                  child: Text(
+                                    unit,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: selected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: selected
+                                          ? AppConstants.brandNavy
+                                          : AppConstants.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Harga Bulanan
+                    const Text(
+                      'Harga Berlangganan / Bulan (Rp)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppConstants.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: priceCtrl,
+                      keyboardType: TextInputType.number,
+                      style: AppStyle.tabularNumber,
+                      decoration: const InputDecoration(
+                        hintText: 'Contoh: 250000',
+                        prefixText: 'Rp ',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Deskripsi Singkat
+                    const Text(
+                      'Keterangan Tambahan (Opsional)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppConstants.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: descCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        hintText: 'Contoh: Ideal untuk 5-8 perangkat, gratis instalasi',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Switch Status Aktif
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      decoration: AppStyle.groupedWell(),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Tampilkan di Formulir Pendaftaran',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppConstants.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  'Nonaktifkan jika paket sementara tidak ditawarkan',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppConstants.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Switch.adaptive(
+                            value: isActive,
+                            activeTrackColor: AppConstants.brandNavy,
+                            onChanged: (val) =>
+                                setSheetState(() => isActive = val),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+
+                    // Tombol Simpan
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton(
+                        onPressed: isSubmitting
+                            ? null
+                            : () async {
+                                final name = nameCtrl.text.trim();
+                                final rawSpeed = double.tryParse(
+                                      speedCtrl.text.trim().replaceAll(',', '.'),
+                                    ) ??
+                                    0;
+                                final price = double.tryParse(
+                                      priceCtrl.text
+                                          .trim()
+                                          .replaceAll(RegExp(r'[^0-9]'), ''),
+                                    ) ??
+                                    0;
+
+                                if (name.isEmpty ||
+                                    rawSpeed <= 0 ||
+                                    price <= 0) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      backgroundColor: AppConstants.brandRed,
+                                      content: Text(
+                                        'Nama paket, kecepatan, dan harga wajib diisi dengan benar.',
+                                      ),
+                                    ),
+                                  );
+                                  return;
+                                }
+
+                                final int speedMbps = speedUnit == 'Gbps'
+                                    ? (rawSpeed * 1000).round()
+                                    : rawSpeed.round();
+
+                                setSheetState(() => isSubmitting = true);
+
+                                final bool ok;
+                                if (isEdit) {
+                                  ok = await _repository.updatePackage(
+                                    id: existing.id,
+                                    name: name,
+                                    speedMbps: speedMbps,
+                                    price: price,
+                                    description: descCtrl.text.trim(),
+                                    isActive: isActive,
+                                  );
+                                } else {
+                                  ok = await _repository.addPackage(
+                                    name: name,
+                                    speedMbps: speedMbps,
+                                    price: price,
+                                    description: descCtrl.text.trim(),
+                                    isActive: isActive,
+                                  );
+                                }
+
+                                if (!ctx.mounted) return;
+                                Navigator.pop(ctx);
+                                if (!mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    backgroundColor: ok
+                                        ? AppConstants.statusSuccess
+                                        : AppConstants.brandRed,
+                                    content: Text(
+                                      ok
+                                          ? (isEdit
+                                              ? 'Paket $name berhasil diperbarui.'
+                                              : 'Paket $name berhasil ditambahkan.')
+                                          : 'Gagal menyimpan paket ke server.',
+                                    ),
+                                  ),
+                                );
+                              },
+                        child: isSubmitting
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Text(isEdit ? 'Simpan Perubahan' : 'Tambah Paket'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
-  Future<void> _confirmDelete(PackageModel pkg) async {
-    final confirm = await showDialog<bool>(
+  void _confirmDeletePackage(PackageModel pkg) {
+    showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         title: const Text(
-          'Hapus Paket Website?',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+          'Hapus Paket Layanan?',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.3,
+          ),
         ),
         content: Text(
-          'Paket "${pkg.name}" akan dihapus dari daftar website.',
-          style: const TextStyle(fontSize: 13),
+          'Paket "${pkg.name}" akan dihapus dari daftar layanan.',
+          style: const TextStyle(
+            fontSize: 13,
+            color: AppConstants.textSecondary,
+          ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text(
+              'Batal',
+              style: TextStyle(color: AppConstants.textSecondary),
+            ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
+              backgroundColor: AppConstants.brandRed,
               foregroundColor: Colors.white,
+              minimumSize: const Size(88, 40),
             ),
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final ok = await _repository.deletePackage(pkg.id);
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  backgroundColor:
+                      ok ? AppConstants.textPrimary : AppConstants.brandRed,
+                  content: Text(
+                    ok
+                        ? 'Paket ${pkg.name} berhasil dihapus.'
+                        : 'Gagal menghapus paket.',
+                  ),
+                ),
+              );
+            },
             child: const Text('Hapus'),
           ),
         ],
       ),
     );
-
-    if (confirm != true) return;
-
-    final ok = await ApiService.deletePackage(pkg.id);
-    if (!mounted) return;
-    if (ok) {
-      await _loadPackages();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Paket berhasil dihapus.'),
-          backgroundColor: Colors.green,
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Gagal menghapus paket.'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppConstants.backgroundColor,
-      appBar: AppBar(
-        backgroundColor: const Color(0xFFE4EAF4),
-        foregroundColor: AppConstants.primaryColor,
-        title: const Text(
-          'Kelola Paket Website',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Muat Ulang',
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: _loadPackages,
+    return AnimatedBuilder(
+      animation: _repository,
+      builder: (context, _) {
+        final packages = _repository.packages;
+
+        return Scaffold(
+          backgroundColor: AppConstants.canvasBackground,
+          appBar: AppBar(
+            title: const Text('Kelola Paket Internet'),
+            actions: [
+              IconButton(
+                tooltip: 'Muat Ulang',
+                icon: const Icon(
+                  Icons.refresh_rounded,
+                  size: 20,
+                  color: AppConstants.textSecondary,
+                ),
+                onPressed: () => _repository.fetchPackages(),
+              ),
+            ],
           ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppConstants.primaryColor,
-        foregroundColor: Colors.white,
-        onPressed: () => _openPackageForm(),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text(
-          'Tambah Paket',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-        ),
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _errorMessage != null
+          floatingActionButton: FloatingActionButton.extended(
+            backgroundColor: AppConstants.brandNavy,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            onPressed: () => _openPackageFormSheet(),
+            icon: const Icon(Icons.add_rounded, size: 20),
+            label: const Text(
+              'Paket Baru',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          body: packages.isEmpty
               ? Center(
                   child: Padding(
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(32),
                     child: Column(
-                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text(
-                          _errorMessage!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.redAccent),
+                        Container(
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(
+                            color: AppConstants.surfacePrimary,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: AppConstants.hairlineBorder,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.wifi_tethering_off_rounded,
+                            size: 26,
+                            color: AppConstants.textTertiary,
+                          ),
                         ),
-                        const SizedBox(height: 12),
-                        ElevatedButton(
-                          onPressed: _loadPackages,
-                          child: const Text('Coba Lagi'),
+                        const SizedBox(height: 14),
+                        const Text(
+                          'Belum Ada Paket Tersedia',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: AppConstants.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Tambahkan paket layanan internet agar muncul di formulir pendaftaran pelanggan.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppConstants.textSecondary,
+                          ),
                         ),
                       ],
                     ),
                   ),
                 )
-              : _packages.isEmpty
-                  ? Center(
-                      child: Text(
-                        'Belum ada data paket di server.',
-                        style: TextStyle(color: Colors.grey.shade600),
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 80),
-                      itemCount: _packages.length,
-                      itemBuilder: (context, index) {
-                        final pkg = _packages[index];
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Row(
+              : RefreshIndicator(
+                  color: AppConstants.brandNavy,
+                  onRefresh: () => _repository.fetchPackages(),
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+                    itemCount: packages.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    itemBuilder: (_, index) {
+                      final pkg = packages[index];
+                      return Container(
+                        decoration: AppStyle.card(),
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
+                                      Text(
+                                        pkg.name,
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: -0.25,
+                                          color: AppConstants.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
                                       Wrap(
-                                        spacing: 6,
-                                        runSpacing: 4,
+                                        spacing: 8,
+                                        runSpacing: 6,
                                         crossAxisAlignment:
                                             WrapCrossAlignment.center,
                                         children: [
-                                          Text(
-                                            pkg.name,
-                                            style: const TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.bold,
-                                              color: Color(0xFF0F172A),
-                                            ),
-                                          ),
-                                          if (pkg.isPopular)
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 6,
-                                                vertical: 2,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFFFEE2E2),
-                                                borderRadius:
-                                                    BorderRadius.circular(6),
-                                              ),
-                                              child: const Text(
-                                                'POPULER',
-                                                style: TextStyle(
-                                                  fontSize: 9,
-                                                  fontWeight: FontWeight.bold,
-                                                  color:
-                                                      AppConstants.secondaryColor,
-                                                ),
-                                              ),
-                                            ),
                                           Container(
                                             padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 2,
+                                              horizontal: 9,
+                                              vertical: 3,
                                             ),
                                             decoration: BoxDecoration(
-                                              color: pkg.isActive
-                                                  ? const Color(0xFFDCFCE7)
-                                                  : const Color(0xFFF1F5F9),
+                                              color: AppConstants.brandNavySoft,
                                               borderRadius:
                                                   BorderRadius.circular(6),
                                             ),
                                             child: Text(
-                                              pkg.isActive
-                                                  ? 'AKTIF'
-                                                  : 'NONAKTIF',
-                                              style: TextStyle(
-                                                fontSize: 9,
-                                                fontWeight: FontWeight.bold,
-                                                color: pkg.isActive
-                                                    ? const Color(0xFF15803D)
-                                                    : Colors.grey.shade600,
+                                              _formatSpeedDisplay(
+                                                pkg.speedMbps,
                                               ),
+                                              style: AppStyle.tabularNumber
+                                                  .copyWith(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppConstants.brandNavy,
+                                              ),
+                                            ),
+                                          ),
+                                          Text(
+                                            '${_formatRupiah(pkg.price)} / bulan',
+                                            style:
+                                                AppStyle.tabularNumber.copyWith(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppConstants.textPrimary,
                                             ),
                                           ),
                                         ],
                                       ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        'Rp ${pkg.price}/bln${pkg.speed.isNotEmpty ? ' • ${pkg.speed}' : ''}',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: Color(0xFF0077B6),
-                                        ),
-                                      ),
-                                      if (pkg.description.isNotEmpty) ...[
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          pkg.description,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.grey.shade600,
-                                          ),
-                                        ),
-                                      ],
                                     ],
                                   ),
                                 ),
-                                IconButton(
-                                  tooltip: 'Edit Paket',
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    color: AppConstants.primaryColor,
-                                    size: 20,
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
                                   ),
-                                  onPressed: () =>
-                                      _openPackageForm(existing: pkg),
-                                ),
-                                IconButton(
-                                  tooltip: 'Hapus Paket',
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
-                                    color: Colors.redAccent,
-                                    size: 20,
+                                  decoration: BoxDecoration(
+                                    color: pkg.isActive
+                                        ? AppConstants.statusSuccessBg
+                                        : AppConstants.statusWaitingBg,
+                                    borderRadius: BorderRadius.circular(
+                                      AppStyle.radiusPill,
+                                    ),
                                   ),
-                                  onPressed: () => _confirmDelete(pkg),
+                                  child: Text(
+                                    pkg.isActive ? 'Aktif' : 'Nonaktif',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: pkg.isActive
+                                          ? AppConstants.statusSuccess
+                                          : AppConstants.textSecondary,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
-                          ),
-                        );
-                      },
-                    ),
+                            if (pkg.description.trim().isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                pkg.description,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppConstants.textSecondary,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 12),
+                            const Divider(height: 1),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 38,
+                                    child: OutlinedButton.icon(
+                                      onPressed: () =>
+                                          _openPackageFormSheet(existing: pkg),
+                                      icon: const Icon(
+                                        Icons.edit_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Edit Paket'),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Material(
+                                  color: AppConstants.surfaceSecondary,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(
+                                      AppStyle.radiusControl,
+                                    ),
+                                    side: const BorderSide(
+                                      color: AppConstants.hairlineBorder,
+                                    ),
+                                  ),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(
+                                      AppStyle.radiusControl,
+                                    ),
+                                    onTap: () => _confirmDeletePackage(pkg),
+                                    child: const SizedBox(
+                                      width: 38,
+                                      height: 38,
+                                      child: Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 18,
+                                        color: AppConstants.brandRed,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+        );
+      },
     );
   }
 }
