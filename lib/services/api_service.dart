@@ -106,6 +106,38 @@ class ApiService {
     return result;
   }
 
+  /// Publik: Ambil daftar paket aktif sebagai object PackageModel
+static Future<List<PackageModel>> fetchActivePackages() async {
+  try {
+    final baseUrl = await _getBaseUrl();
+
+    final response = await http
+        .get(Uri.parse('$baseUrl/api/packages'), headers: _publicHeaders)
+        .timeout(const Duration(seconds: 30));
+
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(response.body);
+
+      final dynamic rawList = decoded is List
+          ? decoded
+          : (decoded is Map ? (decoded['data'] ?? decoded['packages']) : null);
+
+      if (rawList is! List) return [];
+
+      return rawList
+          .whereType<Map>()
+          .map((e) => PackageModel.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    }
+
+    debugPrint('[ApiService] fetchActivePackages status: ${response.statusCode}');
+  } catch (e) {
+    debugPrint('[ApiService] fetchActivePackages error: $e');
+  }
+
+  return [];
+}
+
   /// Cek koneksi & validitas X-API-Key ke server backend
   static Future<bool> testConnection([String? customUrl]) async {
     try {
