@@ -159,7 +159,8 @@ CustomerModel({
       'fullName': fullName,
       'phoneNumber': phoneNumber,
       'address': address,
-      'selectedPackage': selectedPackage,
+      'selectedPackageId': selectedPackageId,
+      'selectedPackageName': selectedPackage,
       'latitude': latitude,
       'longitude': longitude,
       'createdAt': Timestamp.fromDate(createdAt),
@@ -325,14 +326,17 @@ CustomerModel({
           ]) ??
           '',
       address: getField<String>(['address', 'alamat']) ?? '',
-      selectedPackage: getField<String>([
-            'selectedPackageName',
-            'selectedPackage',
-            'selected_package',
-            'package_name',
-            'paket',
-          ]) ??
-          '30 Mbps Hemat Rumah',
+      selectedPackageId: getField<String>([
+  'selectedPackageId',
+  'selected_package_id',
+]) ?? '',
+selectedPackage: getField<String>([
+  'selectedPackageName',
+  'selectedPackage',
+  'selected_package',
+  'package_name',
+  'paket',
+]) ?? '',
       latitude: getField<double>(['latitude', 'lat']) ?? 0.0,
       longitude: getField<double>(['longitude', 'lng', 'lon']) ?? 0.0,
       createdAt:
