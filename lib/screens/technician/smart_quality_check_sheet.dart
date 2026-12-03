@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -59,12 +60,12 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
     setState(() => _attenuationValue = parsed);
   }
 
-  Future<void> _takePhoto() async {
+  Future<void> _pickPhoto(ImageSource source) async {
     try {
       final photo = await _picker.pickImage(
-        source: ImageSource.camera,
-        imageQuality: 75,
-        maxWidth: 1280,
+        source: source,
+        imageQuality: 50,
+        maxWidth: 800,
       );
       if (photo != null) {
         setState(() => _pickedPhoto = photo);
@@ -72,8 +73,12 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Gagal membuka kamera. Pastikan izin kamera aktif.'),
+        SnackBar(
+          content: Text(
+            source == ImageSource.camera
+                ? 'Gagal membuka kamera. Pastikan izin kamera aktif.'
+                : 'Gagal membuka galeri. Pastikan izin penyimpanan aktif.',
+          ),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -109,12 +114,15 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
 
     setState(() => _isSubmitting = true);
 
+    final bytes = await _pickedPhoto!.readAsBytes();
+    final base64Photo = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+
     final ok = await CustomerRepository().submitTechnicianReport(
       customerId: widget.customer.id,
       modemSerialNumber: _snController.text.trim(),
       odpPortUsed: '-',
       opticalAttenuationDbm: _attenuationValue!,
-      installationPhotoUrl: _pickedPhoto!.path,
+      installationPhotoUrl: base64Photo,
     );
 
     if (!mounted) return;
@@ -383,39 +391,63 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
               ),
             ),
             const SizedBox(height: 18),
+            Text(
+              widget.customer.needsRevision
+                  ? 'Foto Bukti Perbaikan *'
+                  : 'Foto Bukti Pemasangan *',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF0F172A),
+              ),
+            ),
+            const SizedBox(height: 8),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(
-                  child: Text(
-                    widget.customer.needsRevision
-                        ? 'Foto Bukti Perbaikan *'
-                        : 'Foto Bukti Pemasangan *',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF0F172A),
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pickPhoto(ImageSource.camera),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppConstants.primaryColor,
+                      side: const BorderSide(color: AppConstants.primaryColor),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.camera_alt_outlined, size: 16),
+                    label: const Text(
+                      'Buka Kamera',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),
-                TextButton.icon(
-                  onPressed: _takePhoto,
-                  icon: const Icon(
-                    Icons.camera_alt_outlined,
-                    size: 16,
-                    color: AppConstants.primaryColor,
-                  ),
-                  label: const Text(
-                    'Buka Kamera',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: AppConstants.primaryColor,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pickPhoto(ImageSource.gallery),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF0077B6),
+                      side: const BorderSide(color: Color(0xFF0077B6)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.photo_library_outlined, size: 16),
+                    label: const Text(
+                      'Buka Galeri',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),
               ],
             ),
+            const SizedBox(height: 10),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(10),
@@ -453,7 +485,7 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'Foto Berhasil Diambil (${_pickedPhoto!.name})',
+                                'Foto Berhasil Dipilih (${_pickedPhoto!.name})',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -467,30 +499,28 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                         ),
                       ],
                     )
-                  : InkWell(
-                      onTap: _takePhoto,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 22),
-                        child: Column(
-                          children: [
-                            Icon(
-                              Icons.add_a_photo_outlined,
-                              size: 32,
-                              color: Colors.grey.shade500,
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 22),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.add_photo_alternate_outlined,
+                            size: 32,
+                            color: Colors.grey.shade500,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            widget.customer.needsRevision
+                                ? 'Pilih foto bukti perbaikan dari kamera atau galeri'
+                                : 'Pilih foto bukti pemasangan dari kamera atau galeri',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.red.shade700,
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              widget.customer.needsRevision
-                                  ? 'Wajib ambil foto bukti perbaikan baru'
-                                  : 'Wajib ambil foto bukti pemasangan',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.red.shade700,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
             ),

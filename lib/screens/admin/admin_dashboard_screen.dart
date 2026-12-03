@@ -181,7 +181,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
-                      Row(
+                        Row(
                         children: [
                           Container(
                             width: 6,
@@ -192,12 +192,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                             ),
                           ),
                           const SizedBox(width: 4),
-                          const Text(
-                            'Portal Admin • Verifikasi & Pembayaran',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: AppConstants.secondaryColor,
-                              fontWeight: FontWeight.w600,
+                          const Expanded(
+                            child: Text(
+                              'Portal Admin • Verifikasi & Pembayaran',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: AppConstants.secondaryColor,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ],

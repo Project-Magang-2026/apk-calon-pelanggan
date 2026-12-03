@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../models/customer_model.dart';
@@ -24,7 +25,7 @@ class _ReportVerificationDialogState extends State<ReportVerificationDialog> {
     super.dispose();
   }
 
-  Widget _buildPhotoPreview(String? photoPath) {
+Widget _buildPhotoPreview(String? photoPath) {
     if (photoPath == null || photoPath.trim().isEmpty) {
       return Container(
         height: 120,
@@ -52,6 +53,27 @@ class _ReportVerificationDialogState extends State<ReportVerificationDialog> {
       );
     }
 
+    // 1. Jika foto berformat Base64 Data URI
+    if (photoPath.startsWith('data:image')) {
+      try {
+        final base64Str = photoPath.split(',').last;
+        final bytes = base64Decode(base64Str);
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Image.memory(
+            bytes,
+            height: 170,
+            width: double.infinity,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => _photoErrorBox(),
+          ),
+        );
+      } catch (_) {
+        return _photoErrorBox();
+      }
+    }
+
+    // 2. Jika foto berupa URL http/https atau path lokal
     final isNetwork =
         photoPath.startsWith('http://') || photoPath.startsWith('https://');
 
