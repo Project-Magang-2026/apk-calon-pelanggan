@@ -61,11 +61,23 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
     );
     final descCtrl = TextEditingController(text: existing?.description ?? '');
 
+    final List<TextEditingController> featureCtrls =
+        (existing != null && existing.features.isNotEmpty)
+            ? existing.features
+                .map((f) => TextEditingController(text: f))
+                .toList()
+            : [
+                TextEditingController(text: 'Kuota Unlimited tanpa FUP'),
+                TextEditingController(text: '100% Kabel Fiber Optic'),
+                TextEditingController(text: 'Gratis penjadwalan survei'),
+              ];
+
     String speedUnit = (existing != null &&
             existing.speedMbps >= 1000 &&
             existing.speedMbps % 1000 == 0)
         ? 'Gbps'
         : 'Mbps';
+    bool isPromo = existing?.isPromo ?? false;
     bool isActive = existing?.isActive ?? true;
     bool isSubmitting = false;
 
@@ -249,10 +261,130 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                       controller: descCtrl,
                       maxLines: 2,
                       decoration: const InputDecoration(
-                        hintText: 'Contoh: Ideal untuk 5-8 perangkat, gratis instalasi',
+                        hintText:
+                            'Contoh: Ideal untuk 5-8 perangkat, gratis instalasi',
                       ),
                     ),
                     const SizedBox(height: 14),
+
+                    // Poin Keunggulan dengan Tanda Centang Otomatis
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Keunggulan Paket (Centang Otomatis)',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppConstants.textPrimary,
+                          ),
+                        ),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(0, 32),
+                          ),
+                          onPressed: () {
+                            setSheetState(() {
+                              featureCtrls.add(TextEditingController());
+                            });
+                          },
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: const Text(
+                            'Tambah Poin',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    ...List.generate(featureCtrls.length, (index) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.check_rounded,
+                              color: AppConstants.statusSuccess,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: featureCtrls[index],
+                                style: const TextStyle(fontSize: 13),
+                                decoration: const InputDecoration(
+                                  hintText: 'Contoh: Kuota Unlimited tanpa FUP',
+                                  isDense: true,
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (featureCtrls.length > 1)
+                              IconButton(
+                                tooltip: 'Hapus poin',
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: AppConstants.textTertiary,
+                                ),
+                                onPressed: () {
+                                  setSheetState(() {
+                                    featureCtrls[index].dispose();
+                                    featureCtrls.removeAt(index);
+                                  });
+                                },
+                              ),
+                          ],
+                        ),
+                      );
+                    }),
+                    const SizedBox(height: 10),
+
+                    // Switch Status Promo (On/Off)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      decoration: AppStyle.groupedWell(),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Tandai sebagai Paket Promo',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppConstants.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  'Aktifkan untuk menandai paket promo di website',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppConstants.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Switch.adaptive(
+                            value: isPromo,
+                            activeTrackColor: AppConstants.brandRed,
+                            onChanged: (val) =>
+                                setSheetState(() => isPromo = val),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
 
                     // Switch Status Aktif
                     Container(
@@ -334,6 +466,11 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                                     ? (rawSpeed * 1000).round()
                                     : rawSpeed.round();
 
+                                final List<String> features = featureCtrls
+                                    .map((c) => c.text.trim())
+                                    .where((f) => f.isNotEmpty)
+                                    .toList();
+
                                 setSheetState(() => isSubmitting = true);
 
                                 final bool ok;
@@ -344,7 +481,9 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                                     speedMbps: speedMbps,
                                     price: price,
                                     description: descCtrl.text.trim(),
+                                    features: features,
                                     isActive: isActive,
+                                    isPromo: isPromo,
                                   );
                                 } else {
                                   ok = await _repository.addPackage(
@@ -352,7 +491,9 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                                     speedMbps: speedMbps,
                                     price: price,
                                     description: descCtrl.text.trim(),
+                                    features: features,
                                     isActive: isActive,
+                                    isPromo: isPromo,
                                   );
                                 }
 

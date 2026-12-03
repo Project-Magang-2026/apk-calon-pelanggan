@@ -3,8 +3,10 @@ class PackageModel {
   final String name;
   final String speed;
   final String description;
+  final List<String> features;
   final int price;
   final bool isPopular;
+  final bool isPromo;
   final bool isActive;
 
   const PackageModel({
@@ -12,8 +14,10 @@ class PackageModel {
     required this.name,
     this.speed = '',
     this.description = '',
+    this.features = const [],
     required this.price,
     this.isPopular = false,
+    this.isPromo = false,
     this.isActive = true,
   });
 
@@ -61,8 +65,10 @@ class PackageModel {
     String? name,
     String? speed,
     String? description,
+    List<String>? features,
     int? price,
     bool? isPopular,
+    bool? isPromo,
     bool? isActive,
   }) {
     return PackageModel(
@@ -70,8 +76,10 @@ class PackageModel {
       name: name ?? this.name,
       speed: speed ?? this.speed,
       description: description ?? this.description,
+      features: features ?? this.features,
       price: price ?? this.price,
       isPopular: isPopular ?? this.isPopular,
+      isPromo: isPromo ?? this.isPromo,
       isActive: isActive ?? this.isActive,
     );
   }
@@ -118,6 +126,23 @@ class PackageModel {
       return fallback;
     }
 
+    List<String> parseFeatures(dynamic raw) {
+      if (raw is List) {
+        return raw
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+      }
+      if (raw is String && raw.trim().isNotEmpty) {
+        return raw
+            .split('\n')
+            .map((e) => e.replaceFirst(RegExp(r'^[✓✔•\-]\s*'), '').trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+      }
+      return [];
+    }
+
     return PackageModel(
       id: (json['id'] ?? json['ID'] ?? '').toString(),
       name: (json['name'] ??
@@ -133,9 +158,12 @@ class PackageModel {
       ),
       description:
           (json['description'] ?? json['deskripsi'] ?? '').toString().trim(),
+      features: parseFeatures(json['features'] ?? json['fitur']),
       price: parsedPrice,
       isPopular:
           parseBool(json['is_popular'] ?? json['isPopular'], false),
+      isPromo:
+          parseBool(json['is_promo'] ?? json['isPromo'], false),
       isActive:
           parseBool(json['is_active'] ?? json['isActive'], true),
     );
@@ -150,10 +178,14 @@ class PackageModel {
       'kecepatan': speed,
       'description': description,
       'deskripsi': description,
+      'features': features,
+      'fitur': features,
       'price': price,
       'harga': price,
       'is_popular': isPopular,
       'isPopular': isPopular,
+      'is_promo': isPromo,
+      'isPromo': isPromo,
       'is_active': isActive,
       'isActive': isActive,
     };

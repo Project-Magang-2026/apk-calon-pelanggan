@@ -137,7 +137,8 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
         final scheduleQueue = all
             .where(
               (c) =>
-                  c.status == CustomerStatus.menungguJadwal ||
+                  (c.status == CustomerStatus.menungguJadwal &&
+                      c.isPackageVerified) ||
                   c.status == CustomerStatus.dijadwalkan,
             )
             .toList()

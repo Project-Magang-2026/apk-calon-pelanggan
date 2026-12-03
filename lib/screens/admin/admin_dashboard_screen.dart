@@ -112,6 +112,353 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
   }
 
+  void _showApprovalSheet(CustomerModel customer) {
+    final activePackages =
+        _repository.packages.where((p) => p.isActive).toList();
+    String selectedPkgName = customer.selectedPackage;
+    int selectedPkgPrice = customer.packagePrice;
+    for (final p in activePackages) {
+      if (p.name == selectedPkgName) {
+        selectedPkgPrice = p.price;
+        break;
+      }
+    }
+    bool isSaving = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 12,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 16),
+                        decoration: BoxDecoration(
+                          color: AppConstants.hairlineBorderStrong,
+                          borderRadius:
+                              BorderRadius.circular(AppStyle.radiusPill),
+                        ),
+                      ),
+                    ),
+                    const Text(
+                      'ACC Request Pendaftaran Web',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
+                        color: AppConstants.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${customer.fullName} • ${customer.phoneNumber}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppConstants.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: AppStyle.groupedWell(),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Alamat Pemasangan',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppConstants.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            customer.address,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              height: 1.35,
+                              color: AppConstants.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Pilih / Ganti Paket Sebelum ACC',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppConstants.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (activePackages.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: AppStyle.groupedWell(),
+                        child: Text(
+                          'Paket dipilih: $selectedPkgName',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppConstants.textPrimary,
+                          ),
+                        ),
+                      )
+                    else
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 240),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: activePackages.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 8),
+                          itemBuilder: (_, index) {
+                            final pkg = activePackages[index];
+                            final isSelected = selectedPkgName == pkg.name;
+                            return InkWell(
+                              borderRadius:
+                                  BorderRadius.circular(AppStyle.radiusControl),
+                              onTap: isSaving
+                                  ? null
+                                  : () => setSheetState(() {
+                                        selectedPkgName = pkg.name;
+                                        selectedPkgPrice = pkg.price;
+                                      }),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? AppConstants.brandNavySoft
+                                      : AppConstants.surfaceSecondary,
+                                  borderRadius: BorderRadius.circular(
+                                    AppStyle.radiusControl,
+                                  ),
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? AppConstants.brandNavy
+                                        : AppConstants.hairlineBorder,
+                                    width: isSelected ? 1.4 : 1.0,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            pkg.name,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600,
+                                              color: isSelected
+                                                  ? AppConstants.brandNavy
+                                                  : AppConstants.textPrimary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${pkg.formattedSpeed} • ${pkg.formattedPrice}/bln',
+                                            style:
+                                                AppStyle.tabularNumber.copyWith(
+                                              fontSize: 12,
+                                              color: AppConstants.textSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(
+                                      isSelected
+                                          ? Icons.radio_button_checked_rounded
+                                          : Icons.radio_button_off_rounded,
+                                      color: isSelected
+                                          ? AppConstants.brandNavy
+                                          : AppConstants.textTertiary,
+                                      size: 20,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 48,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppConstants.brandRed,
+                                side: BorderSide(
+                                  color: AppConstants.brandRed
+                                      .withValues(alpha: 0.5),
+                                ),
+                              ),
+                              onPressed: isSaving
+                                  ? null
+                                  : () {
+                                      Navigator.pop(ctx);
+                                      _confirmRejectCustomer(customer);
+                                    },
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              label: const Text('Tolak'),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: SizedBox(
+                            height: 48,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppConstants.statusSuccess,
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: isSaving
+                                  ? null
+                                  : () async {
+                                      setSheetState(() => isSaving = true);
+                                      final ok = await _repository
+                                          .verifyPackageAndPayment(
+                                        customerId: customer.id,
+                                        isPackageVerified: true,
+                                        paymentStatus: customer.paymentStatus,
+                                        updatedPackage: selectedPkgName,
+                                        updatedPrice: selectedPkgPrice,
+                                      );
+                                      if (!ctx.mounted) return;
+                                      Navigator.pop(ctx);
+                                      if (!mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          backgroundColor: ok
+                                              ? AppConstants.statusSuccess
+                                              : AppConstants.brandRed,
+                                          content: Text(
+                                            ok
+                                                ? '${customer.fullName} ($selectedPkgName) di-ACC & diteruskan ke Leader.'
+                                                : 'Gagal memproses ACC pendaftaran.',
+                                          ),
+                                        ),
+                                      );
+                                    },
+                              icon: isSaving
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.check_circle_outline_rounded,
+                                      size: 18,
+                                    ),
+                              label: Text(
+                                isSaving ? 'Memproses...' : 'ACC & Kirim Leader',
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _confirmRejectCustomer(CustomerModel customer) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Tolak Request Pendaftaran?',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.3,
+          ),
+        ),
+        content: Text(
+          'Request pendaftaran atas nama ${customer.fullName} akan ditolak dan dihapus dari antrean.',
+          style: const TextStyle(
+            fontSize: 13,
+            color: AppConstants.textSecondary,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text(
+              'Batal',
+              style: TextStyle(color: AppConstants.textSecondary),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppConstants.brandRed,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(88, 40),
+            ),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final ok = await _repository.deleteCustomer(customer.id);
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  backgroundColor:
+                      ok ? AppConstants.textPrimary : AppConstants.brandRed,
+                  content: Text(
+                    ok
+                        ? 'Request ${customer.fullName} ditolak dan dihapus.'
+                        : 'Gagal menolak request pelanggan.',
+                  ),
+                ),
+              );
+            },
+            child: const Text('Tolak'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showChangePackageSheet(CustomerModel customer) {
     final activePackages =
         _repository.packages.where((p) => p.isActive).toList();
@@ -795,11 +1142,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Widget _buildCustomerCard(CustomerModel customer) {
+    final bool needsAcc =
+        customer.status == CustomerStatus.menungguJadwal &&
+        !customer.isPackageVerified;
+
     return _SwipeLeftDeleteWrapper(
       key: ValueKey(customer.id),
       onDelete: () => _confirmDeleteCustomer(customer),
       child: Container(
-        decoration: AppStyle.card(),
+        decoration: AppStyle.card(
+          borderColor: needsAcc
+              ? AppConstants.statusWarning.withValues(alpha: 0.45)
+              : AppConstants.hairlineBorder,
+          borderWidth: needsAcc ? 1.2 : 1.0,
+        ),
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -824,7 +1180,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: customer.status.badgeBackgroundColor,
+                    color: needsAcc
+                        ? AppConstants.statusWarningBg
+                        : customer.status.badgeBackgroundColor,
                     borderRadius: BorderRadius.circular(AppStyle.radiusPill),
                   ),
                   child: Row(
@@ -834,17 +1192,21 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         width: 6,
                         height: 6,
                         decoration: BoxDecoration(
-                          color: customer.status.color,
+                          color: needsAcc
+                              ? AppConstants.statusWarning
+                              : customer.status.color,
                           shape: BoxShape.circle,
                         ),
                       ),
                       const SizedBox(width: 5),
                       Text(
-                        customer.status.label,
+                        needsAcc ? 'Menunggu ACC' : customer.status.label,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: customer.status.color,
+                          color: needsAcc
+                              ? AppConstants.statusWarning
+                              : customer.status.color,
                         ),
                       ),
                     ],
@@ -854,7 +1216,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
             const SizedBox(height: 8),
 
-            // Baris 2: Badge Paket + Nomor HP
+            // Baris 2: Badge Paket + Nomor HP + Badge ACC
             Wrap(
               spacing: 8,
               runSpacing: 6,
@@ -876,6 +1238,34 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                   ),
                 ),
+                if (customer.isPackageVerified)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppConstants.statusSuccessBg,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.check_rounded,
+                          size: 12,
+                          color: AppConstants.statusSuccess,
+                        ),
+                        SizedBox(width: 3),
+                        Text(
+                          'ACC',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppConstants.statusSuccess,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 Text(
                   customer.phoneNumber,
                   style: AppStyle.tabularNumber.copyWith(
@@ -959,11 +1349,27 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 Expanded(
                   child: SizedBox(
                     height: 38,
-                    child: OutlinedButton.icon(
-                      onPressed: () => _showChangePackageSheet(customer),
-                      icon: const Icon(Icons.swap_horiz_rounded, size: 17),
-                      label: const Text('Ubah Paket'),
-                    ),
+                    child: needsAcc
+                        ? ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppConstants.brandNavy,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(0, 38),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                            ),
+                            onPressed: () => _showApprovalSheet(customer),
+                            icon: const Icon(
+                              Icons.fact_check_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('ACC / Verifikasi'),
+                          )
+                        : OutlinedButton.icon(
+                            onPressed: () => _showChangePackageSheet(customer),
+                            icon: const Icon(Icons.swap_horiz_rounded, size: 17),
+                            label: const Text('Ubah Paket'),
+                          ),
                   ),
                 ),
                 const SizedBox(width: 8),

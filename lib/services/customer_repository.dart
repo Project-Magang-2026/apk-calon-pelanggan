@@ -62,23 +62,27 @@ class CustomerRepository extends ChangeNotifier {
     }
   }
 
-  /// Admin: Tambah paket baru.
+/// Admin: Tambah paket baru.
   Future<bool> addPackage({
     required String name,
     required int speedMbps,
     required num price,
     String description = '',
+    List<String> features = const [],
     bool isActive = true,
     bool isPopular = false,
+    bool isPromo = false,
   }) async {
     final pkg = PackageModel(
       id: '',
       name: name,
       speed: PackageModel.formatSpeedLabel(speedMbps),
       description: description,
+      features: features,
       price: price.round(),
       isActive: isActive,
       isPopular: isPopular,
+      isPromo: isPromo,
     );
     final success = await ApiService.createPackage(pkg);
     if (success) await fetchPackages();
@@ -92,8 +96,10 @@ class CustomerRepository extends ChangeNotifier {
     required int speedMbps,
     required num price,
     String description = '',
+    List<String> features = const [],
     bool isActive = true,
     bool? isPopular,
+    bool isPromo = false,
   }) async {
     PackageModel? existing;
     for (final p in _packages) {
@@ -107,9 +113,11 @@ class CustomerRepository extends ChangeNotifier {
       name: name,
       speed: PackageModel.formatSpeedLabel(speedMbps),
       description: description,
+      features: features,
       price: price.round(),
       isActive: isActive,
       isPopular: isPopular ?? existing?.isPopular ?? false,
+      isPromo: isPromo,
     );
     final success = await ApiService.updatePackage(pkg);
     if (success) await fetchPackages();
