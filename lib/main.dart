@@ -1,18 +1,15 @@
 import 'package:flutter/material.dart';
 import 'screens/auth/login_screen.dart';
 import 'services/customer_repository.dart';
+import 'services/settings_service.dart';
 import 'utils/constants.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SettingsService().getApiBaseUrl();
 
-  // Pre-load data dari backend saat app start
-  try {
-    await CustomerRepository().fetchAllCustomers();
-    debugPrint('[Main] Data berhasil dimuat dari backend API');
-  } catch (e) {
-    debugPrint('[Main] Gagal load data awal: $e');
-  }
+  // Pre-load data di latar belakang agar tidak memblokir tampilan awal
+  CustomerRepository().fetchAllCustomers();
 
   runApp(const MitraMediaDataApp());
 }

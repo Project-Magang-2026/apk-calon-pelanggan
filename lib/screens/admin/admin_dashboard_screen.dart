@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/customer_model.dart';
+import 'package_management_screen.dart';
 import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
@@ -207,6 +208,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               ],
             ),
             actions: [
+              IconButton(
+                tooltip: 'Kelola Paket Website',
+                icon: const Icon(
+                  Icons.wifi_tethering_rounded,
+                  color: AppConstants.primaryColor,
+                  size: 21,
+                ),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const PackageManagementScreen(),
+                    ),
+                  );
+                },
+              ),
               IconButton(
                 tooltip: 'Keluar / Logout',
                 icon: const Icon(
@@ -675,7 +692,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             ),
             const SizedBox(height: 4),
 
-            Row(
+          Row(
               children: [
                 const Icon(
                   Icons.wifi_rounded,
@@ -694,6 +711,48 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     ),
                   ),
                 ),
+                if (!(customer.status == CustomerStatus.selesai && isPaid))
+                  InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () {
+                      showDialog(
+                        context: context,
+                        builder: (_) => ScheduleDialog(
+                          customer: customer,
+                          mode: ScheduleDialogMode.adminChangePackage,
+                        ),
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE0F2FE),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.swap_horiz_rounded,
+                            size: 12,
+                            color: Color(0xFF0284C7),
+                          ),
+                          SizedBox(width: 3),
+                          Text(
+                            'Ganti',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF0284C7),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
             ),
             const SizedBox(height: 3),

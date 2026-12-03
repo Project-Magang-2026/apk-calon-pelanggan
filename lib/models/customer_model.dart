@@ -229,65 +229,154 @@ class CustomerModel {
 
   // ========== GO BACKEND API (fromJson / toJson) ==========
   
+  // ========== GO BACKEND API (fromJson / toJson) ==========
+
   factory CustomerModel.fromJson(Map<String, dynamic> json) {
     T? getField<T>(List<String> keys, [T? defaultValue]) {
       for (final key in keys) {
         if (json[key] != null) {
           final val = json[key];
-          if (T == int && val is num) return val.toInt() as T;
-          if (T == double && val is num) return val.toDouble() as T;
+          if (T == String) return val.toString() as T;
+          if (T == int) {
+            if (val is num) return val.toInt() as T;
+            final parsed = int.tryParse(val.toString());
+            if (parsed != null) return parsed as T;
+          }
+          if (T == double) {
+            if (val is num) return val.toDouble() as T;
+            final parsed = double.tryParse(val.toString());
+            if (parsed != null) return parsed as T;
+          }
+          if (T == bool) {
+            if (val is bool) return val as T;
+            if (val is num) return (val != 0) as T;
+            final str = val.toString().trim().toLowerCase();
+            if (str == 'true' || str == '1') return true as T;
+            if (str == 'false' || str == '0') return false as T;
+          }
           if (val is T) return val;
         }
       }
       return defaultValue;
     }
 
-    final statusStr = getField<String>(['status']) ?? 'menungguJadwal';
-    final status = CustomerStatus.values.firstWhere(
-      (s) => s.name == statusStr,
-      orElse: () => CustomerStatus.menungguJadwal,
-    );
+    CustomerStatus parseStatus(String? raw) {
+      final s = (raw ?? '').trim().toLowerCase();
+      switch (s) {
+        case 'dijadwalkan':
+        case 'scheduled':
+          return CustomerStatus.dijadwalkan;
+        case 'progresinstalasi':
+        case 'progres_instalasi':
+        case 'in_progress':
+          return CustomerStatus.progresInstalasi;
+        case 'menungguverifikasi':
+        case 'menunggu_verifikasi':
+        case 'verification':
+          return CustomerStatus.menungguVerifikasi;
+        case 'selesai':
+        case 'completed':
+        case 'done':
+          return CustomerStatus.selesai;
+        case 'menunggujadwal':
+        case 'menunggu_jadwal':
+        case 'pending':
+        default:
+          return CustomerStatus.menungguJadwal;
+      }
+    }
 
-    final paymentStr = getField<String>(['paymentStatus', 'payment_status']) ?? 'belumBayar';
-    final paymentStatus = PaymentStatus.values.firstWhere(
-      (p) => p.name == paymentStr,
-      orElse: () => PaymentStatus.belumBayar,
+    PaymentStatus parsePayment(String? raw) {
+      final p = (raw ?? '').trim().toLowerCase();
+      if (p == 'sudahbayar' ||
+          p == 'sudah_bayar' ||
+          p == 'lunas' ||
+          p == 'paid') {
+        return PaymentStatus.sudahBayar;
+      }
+      return PaymentStatus.belumBayar;
+    }
+
+    final status = parseStatus(getField<String>(['status']));
+    final paymentStatus = parsePayment(
+      getField<String>(['paymentStatus', 'payment_status']),
     );
 
     return CustomerModel(
-      id: getField<String>(['id']) ?? '',
-      registrationCode: getField<String>(['registrationCode', 'id_registrasi']) ?? '',
-      fullName: getField<String>(['fullName', 'nama']) ?? '',
-      phoneNumber: getField<String>(['phoneNumber', 'no_hp']) ?? '',
+      id: getField<String>(['id', 'ID']) ?? '',
+      registrationCode: getField<String>([
+            'registrationCode',
+            'registration_code',
+            'id_registrasi',
+            'kode_registrasi',
+          ]) ??
+          '',
+      fullName: getField<String>([
+            'fullName',
+            'full_name',
+            'nama',
+            'nama_lengkap',
+          ]) ??
+          '',
+      phoneNumber: getField<String>([
+            'phoneNumber',
+            'phone_number',
+            'no_hp',
+            'telepon',
+          ]) ??
+          '',
       address: getField<String>(['address', 'alamat']) ?? '',
       selectedPackage: getField<String>([
-        'selectedPackageName',
-        'selectedPackage',
-        'paket',
-      ]) ?? '30 Mbps Hemat Rumah',
-      latitude: getField<double>(['latitude']) ?? 0.0,
-      longitude: getField<double>(['longitude']) ?? 0.0,
-      createdAt: _parseApiDateTime(json['createdAt'] ?? json['created_at']) ?? DateTime.now(),
+            'selectedPackageName',
+            'selectedPackage',
+            'selected_package',
+            'package_name',
+            'paket',
+          ]) ??
+          '30 Mbps Hemat Rumah',
+      latitude: getField<double>(['latitude', 'lat']) ?? 0.0,
+      longitude: getField<double>(['longitude', 'lng', 'lon']) ?? 0.0,
+      createdAt:
+          _parseApiDateTime(json['createdAt'] ?? json['created_at']) ??
+              DateTime.now(),
       status: status,
-      nearestOdpCode: getField<String>(['nearestOdpCode']) ?? 'ODP-MANUAL-CHECK',
-      distanceToOdpMeter: getField<double>(['distanceToOdpMeter']) ?? 0.0,
-      isPackageVerified: getField<bool>(['isPackageVerified']) ?? false,
+      nearestOdpCode:
+          getField<String>(['nearestOdpCode', 'nearest_odp_code']) ??
+              'ODP-MANUAL-CHECK',
+      distanceToOdpMeter:
+          getField<double>(['distanceToOdpMeter', 'distance_to_odp_meter']) ??
+              0.0,
+      isPackageVerified:
+          getField<bool>(['isPackageVerified', 'is_package_verified']) ?? false,
       paymentStatus: paymentStatus,
       paymentMethod: getField<String>(['paymentMethod', 'payment_method']),
-      packagePrice: getField<int>(['packagePrice', 'package_price']) ?? 320000,
-      paymentDate: _parseApiDateTime(json['paymentDate'] ?? json['payment_date']),
-      scheduledDate: _parseApiDateTime(json['scheduledDate'] ?? json['scheduled_date']),
-      scheduledTimeSlot: getField<String>(['scheduledTimeSlot', 'scheduled_time_slot']),
-      assignedTechnician: getField<String>(['assignedTechnician', 'assigned_technician']),
+      packagePrice:
+          getField<int>(['packagePrice', 'package_price', 'harga']) ?? 320000,
+      paymentDate:
+          _parseApiDateTime(json['paymentDate'] ?? json['payment_date']),
+      scheduledDate:
+          _parseApiDateTime(json['scheduledDate'] ?? json['scheduled_date']),
+      scheduledTimeSlot:
+          getField<String>(['scheduledTimeSlot', 'scheduled_time_slot']),
+      assignedTechnician:
+          getField<String>(['assignedTechnician', 'assigned_technician']),
       adminNotes: getField<String>(['adminNotes', 'admin_notes']),
-      modemSerialNumber: getField<String>(['modemSerialNumber', 'modem_serial_number']),
+      modemSerialNumber:
+          getField<String>(['modemSerialNumber', 'modem_serial_number']),
       odpPortUsed: getField<String>(['odpPortUsed', 'odp_port_used']),
-      opticalAttenuationDbm: getField<double>(['opticalAttenuationDbm', 'optical_attenuation_dbm']),
-      installationPhotoUrl: getField<String>(['installationPhotoUrl', 'installation_photo_url']),
-      reportSubmittedAt: _parseApiDateTime(json['reportSubmittedAt'] ?? json['report_submitted_at']),
+      opticalAttenuationDbm: getField<double>(
+        ['opticalAttenuationDbm', 'optical_attenuation_dbm'],
+      ),
+      installationPhotoUrl:
+          getField<String>(['installationPhotoUrl', 'installation_photo_url']),
+      reportSubmittedAt: _parseApiDateTime(
+        json['reportSubmittedAt'] ?? json['report_submitted_at'],
+      ),
       adminFeedback: getField<String>(['adminFeedback', 'admin_feedback']),
-      needsRevision: getField<bool>(['needsRevision', 'needs_revision']) ?? false,
-      completedAt: _parseApiDateTime(json['completedAt'] ?? json['completed_at']),
+      needsRevision:
+          getField<bool>(['needsRevision', 'needs_revision']) ?? false,
+      completedAt:
+          _parseApiDateTime(json['completedAt'] ?? json['completed_at']),
     );
   }
 

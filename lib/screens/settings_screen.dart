@@ -76,20 +76,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _testConnection() async {
+    final targetUrl = _urlController.text.trim();
+    if (targetUrl.isEmpty ||
+        (!targetUrl.startsWith('http://') &&
+            !targetUrl.startsWith('https://'))) {
+      _showError('URL harus diawali http:// atau https://');
+      return;
+    }
+
     setState(() {
       _isTesting = true;
       _testResult = null;
       _testSuccess = null;
     });
-    
-    await _saveUrl();
 
-     final success = await ApiService.testConnection(); 
-    
+    await _saveUrl();
+    final success = await ApiService.testConnection(targetUrl);
+
+    if (!mounted) return;
     setState(() {
       _isTesting = false;
       _testSuccess = success;
-      _testResult = success 
+      _testResult = success
           ? '✅ Terhubung ke backend!'
           : '❌ Tidak bisa terhubung. Cek URL atau pastikan server jalan.';
     });

@@ -11,21 +11,32 @@ class CustomerRepository extends ChangeNotifier {
 
   final List<CustomerModel> _customers = [];
   Timer? _refreshTimer;
+  bool _isLoading = false;
+  String? _lastError;
 
   List<CustomerModel> get allCustomers => List.unmodifiable(_customers);
+  bool get isLoading => _isLoading;
+  String? get lastError => _lastError;
 
   // ==================== FETCH DATA DARI API ====================
 
   Future<void> fetchAllCustomers() async {
+    _isLoading = true;
+    notifyListeners();
+
     try {
       final remoteCustomers = await ApiService.fetchAllCustomers();
       _customers
         ..clear()
         ..addAll(remoteCustomers);
-      notifyListeners();
+      _lastError = null;
       debugPrint('[CustomerRepository] Loaded ${_customers.length} customers');
     } catch (e) {
+      _lastError = e.toString().replaceFirst('Exception: ', '');
       debugPrint('[CustomerRepository] Gagal fetch dari API: $e');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
   }
 
@@ -71,22 +82,21 @@ class CustomerRepository extends ChangeNotifier {
     return _customers.where((c) => c.status == status).toList();
   }
 
-  List<CustomerModel> getJobsForTechnician(String technicianName) {
+List<CustomerModel> getJobsForTechnician(String technicianName) {
+    final target = technicianName.trim().toLowerCase();
     return _customers
-        .where(
-          (c) =>
-              (c.status == CustomerStatus.dijadwalkan ||
-                  c.status == CustomerStatus.progresInstalasi ||
-                  c.status == CustomerStatus.menungguVerifikasi ||
-                  c.status == CustomerStatus.selesai) &&
-              (c.assignedTechnician != null &&
-                  c.assignedTechnician!.toLowerCase().contains(
-                    technicianName.toLowerCase(),
-                  )),
-        )
+        .where((c) {
+          final isValidStatus = c.status == CustomerStatus.dijadwalkan ||
+              c.status == CustomerStatus.progresInstalasi ||
+              c.status == CustomerStatus.menungguVerifikasi ||
+              c.status == CustomerStatus.selesai;
+          if (!isValidStatus || c.assignedTechnician == null) return false;
+
+          final assigned = c.assignedTechnician!.trim().toLowerCase();
+          return assigned.contains(target) || target.contains(assigned);
+        })
         .toList();
   }
-
   CustomerModel? findByCodeOrPhone(String query) {
     final cleanQuery = query.trim().toLowerCase();
     try {
@@ -101,6 +111,23 @@ class CustomerRepository extends ChangeNotifier {
   }
 
   // ==================== WORKFLOW METHODS (PANGGIL API) ====================
+
+  /// Admin: Approve pendaftaran awal ATAU update status pembayaran di tahap akhir
+  /// Admin: Ganti paket pelanggan kapan saja sebelum lunas tanpa mengubah status lain
+  Future<bool> changeCustomerPackage({
+    required CustomerModel customer,
+    required String newPackage,
+    required int newPrice,
+  }) async {
+    return verifyPackageAndPayment(
+      customerId: customer.id,
+      isPackageVerified: customer.isPackageVerified,
+      paymentStatus: customer.paymentStatus,
+      paymentMethod: customer.paymentMethod,
+      updatedPackage: newPackage,
+      updatedPrice: newPrice,
+    );
+  }
 
   /// Admin: Approve pendaftaran awal ATAU update status pembayaran di tahap akhir
   Future<bool> verifyPackageAndPayment({

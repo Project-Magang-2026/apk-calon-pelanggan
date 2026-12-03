@@ -8,6 +8,7 @@ enum ScheduleDialogMode {
   adminVerify,    // Tahap 2: Admin cek paket & approve -> kirim ke Leader
   leaderSchedule, // Tahap 3: Leader atur jadwal & teknisi
   adminPayment,   // Tahap 6: Admin proses pembayaran setelah instalasi selesai
+  adminChangePackage,
 }
 
 class ScheduleDialog extends StatefulWidget {
@@ -135,6 +136,8 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
         return 'Penjadwalan Teknisi (Leader)';
       case ScheduleDialogMode.adminPayment:
         return 'Proses Pembayaran Pelanggan';
+      case ScheduleDialogMode.adminChangePackage:
+        return 'Ganti Paket Layanan Pelanggan';
     }
   }
 
@@ -199,12 +202,16 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                 const Divider(height: 20),
 
                 // ================= MODE 1: ADMIN VERIFY =================
-                if (widget.mode == ScheduleDialogMode.adminVerify) ...[
+                // ================= MODE 1 & 4: VERIFY / GANTI PAKET =================
+                if (widget.mode == ScheduleDialogMode.adminVerify ||
+                    widget.mode == ScheduleDialogMode.adminChangePackage) ...[
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       _buildSectionTitle(
-                        'Verifikasi Data & Paket Internet',
+                        widget.mode == ScheduleDialogMode.adminChangePackage
+                            ? 'Pilih Paket Baru (Sinkron Website)'
+                            : 'Verifikasi Data & Paket Internet',
                         Icons.wifi_tethering,
                       ),
                       if (_isLoadingPackages)
@@ -227,6 +234,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                       children: [
                         if (_packagePrices.isNotEmpty)
                           DropdownButtonFormField<String>(
+                            key: ValueKey(_selectedPackage),
                             isExpanded: true,
                             initialValue: _selectedPackage,
                             decoration: const InputDecoration(
@@ -266,23 +274,25 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                               style: TextStyle(fontSize: 12, color: Colors.grey),
                             ),
                           ),
-                        const SizedBox(height: 6),
-                        CheckboxListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text(
-                            'Pelanggan sudah dihubungi & data/paket sesuai',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                        if (widget.mode == ScheduleDialogMode.adminVerify) ...[
+                          const SizedBox(height: 6),
+                          CheckboxListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'Pelanggan sudah dihubungi & data/paket sesuai',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
+                            value: _isPackageVerified,
+                            activeColor: AppConstants.primaryColor,
+                            onChanged: (val) {
+                              setState(() => _isPackageVerified = val ?? false);
+                            },
                           ),
-                          value: _isPackageVerified,
-                          activeColor: AppConstants.primaryColor,
-                          onChanged: (val) {
-                            setState(() => _isPackageVerified = val ?? false);
-                          },
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -614,7 +624,66 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                         style: TextStyle(color: Colors.grey),
                       ),
                     ),
-                    if (widget.mode == ScheduleDialogMode.adminVerify)
+                    if (widget.mode == ScheduleDialogMode.adminChangePackage)
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppConstants.primaryColor,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        icon: _isSubmitting
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.swap_horiz_rounded, size: 16),
+                        label: Text(
+                          _isSubmitting ? 'Menyimpan...' : 'Simpan Paket Baru',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        onPressed: _isSubmitting
+                            ? null
+                            : () async {
+                                setState(() => _isSubmitting = true);
+                                final ok = await CustomerRepository()
+                                    .changeCustomerPackage(
+                                  customer: widget.customer,
+                                  newPackage: _selectedPackage,
+                                  newPrice: _packagePrice,
+                                );
+                                if (!mounted) return;
+                                setState(() => _isSubmitting = false);
+                                if (ok) {
+                                  Navigator.pop(context);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Paket ${widget.customer.fullName} diubah ke $_selectedPackage',
+                                      ),
+                                      backgroundColor: Colors.green,
+                                    ),
+                                  );
+                                } else {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content:
+                                          Text('Gagal mengubah paket pelanggan.'),
+                                      backgroundColor: Colors.redAccent,
+                                    ),
+                                  );
+                                }
+                              },
+                      )
+                    else if (widget.mode == ScheduleDialogMode.adminVerify)
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: _isPackageVerified
