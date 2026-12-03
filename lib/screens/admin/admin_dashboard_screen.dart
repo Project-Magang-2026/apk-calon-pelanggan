@@ -671,12 +671,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             letterSpacing: -0.3,
           ),
         ),
-        content: Text(
-          'Data pendaftaran atas nama ${customer.fullName} akan dihapus permanen dari sistem.',
-          style: const TextStyle(
-            fontSize: 13,
-            color: AppConstants.textSecondary,
-          ),
+       content: Text(
+        'Data pendaftaran atas nama ${customer.fullName} akan ditolak/diarsipkan dari antrean.',
+        style: const TextStyle(
+        fontSize: 13,
+        color: AppConstants.textSecondary,
+        ),
+      ),
         ),
         actions: [
           TextButton(
