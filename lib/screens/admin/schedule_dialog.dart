@@ -3,6 +3,7 @@ import '../../models/customer_model.dart';
 import '../../services/api_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
+import '../../models/package_model.dart';
 
 enum ScheduleDialogMode {
   adminVerify,    // Tahap 2: Admin cek paket & approve -> kirim ke Leader
@@ -26,11 +27,14 @@ class ScheduleDialog extends StatefulWidget {
 }
 
 class _ScheduleDialogState extends State<ScheduleDialog> {
-  late String _selectedPackage;
-  late int _packagePrice;
-  late bool _isPackageVerified;
-  late PaymentStatus _paymentStatus;
-  late String _paymentMethod;
+ late String _selectedPackageId;
+late String _selectedPackageName;
+late int _packagePrice;
+late bool _isPackageVerified;
+late PaymentStatus _paymentStatus;
+late String _paymentMethod;
+
+final List<PackageModel> _availablePackages = [];
 
   DateTime _selectedDate = DateTime.now().add(const Duration(days: 1));
   final TextEditingController _slotController = TextEditingController();
@@ -61,13 +65,9 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
   @override
   void initState() {
     super.initState();
-    _selectedPackage = widget.customer.selectedPackage.trim();
+    _selectedPackageId = widget.customer.selectedPackageId;
+    _selectedPackageName = widget.customer.selectedPackage.trim();
     _packagePrice = widget.customer.packagePrice;
-
-    // Masukkan paket bawaan yang dipilih pelanggan dari website terlebih dahulu
-    if (_selectedPackage.isNotEmpty) {
-      _packagePrices[_selectedPackage] = _packagePrice;
-    }
 
     _isPackageVerified = widget.customer.isPackageVerified;
     _paymentStatus = widget.customer.paymentStatus;
@@ -90,36 +90,43 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
     _loadPackagesFromWebsite();
   }
 
-  Future<void> _loadPackagesFromWebsite() async {
-    final serverPackages = await ApiService.fetchPackages();
-    if (!mounted) return;
+ Future<void> _loadPackagesFromWebsite() async {
+  final serverPackages = await ApiService.fetchActivePackages();
 
-    setState(() {
-      if (serverPackages.isNotEmpty) {
-        // Sinkronkan harga jika paket pelanggan ada di daftar website
-        if (_selectedPackage.isNotEmpty &&
-            serverPackages.containsKey(_selectedPackage)) {
-          _packagePrice = serverPackages[_selectedPackage]!;
-        }
+  if (!mounted) return;
 
-        // Gabungkan daftar resmi website dengan paket pelanggan (mencegah error dropdown)
-        final Map<String, int> merged = {...serverPackages};
-        if (_selectedPackage.isNotEmpty && !merged.containsKey(_selectedPackage)) {
-          merged[_selectedPackage] = _packagePrice;
-        }
+  setState(() {
+    _availablePackages
+      ..clear()
+      ..addAll(serverPackages);
 
-        _packagePrices
-          ..clear()
-          ..addAll(merged);
-
-        if (_selectedPackage.isEmpty && _packagePrices.isNotEmpty) {
-          _selectedPackage = _packagePrices.keys.first;
-          _packagePrice = _packagePrices[_selectedPackage]!;
+    if (_selectedPackageId.isEmpty && _selectedPackageName.isNotEmpty) {
+      for (final pkg in _availablePackages) {
+        if (pkg.name == _selectedPackageName) {
+          _selectedPackageId = pkg.id;
+          break;
         }
       }
-      _isLoadingPackages = false;
-    });
-  }
+    }
+
+    if (_selectedPackageId.isEmpty && _availablePackages.isNotEmpty) {
+      _selectedPackageId = _availablePackages.first.id;
+    }
+
+    if (_selectedPackageId.isNotEmpty && _availablePackages.isNotEmpty) {
+      final selected = _availablePackages.firstWhere(
+        (p) => p.id == _selectedPackageId,
+        orElse: () => _availablePackages.first,
+      );
+
+      _selectedPackageId = selected.id;
+      _selectedPackageName = selected.name;
+      _packagePrice = selected.price;
+    }
+
+    _isLoadingPackages = false;
+  });
+}
 
   @override
   void dispose() {
@@ -233,39 +240,43 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                     child: Column(
                       children: [
                         if (_packagePrices.isNotEmpty)
-                          DropdownButtonFormField<String>(
-                            key: ValueKey(_selectedPackage),
-                            isExpanded: true,
-                            initialValue: _selectedPackage,
-                            decoration: const InputDecoration(
-                              labelText: 'Paket Internet (Sinkron Website)',
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 8,
-                              ),
-                              border: OutlineInputBorder(),
-                            ),
-                            items: _packagePrices.keys.map((pkg) {
-                              final price = _packagePrices[pkg] ?? 0;
-                              return DropdownMenuItem(
-                                value: pkg,
-                                child: Text(
-                                  price > 0 ? '$pkg - Rp $price' : pkg,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              );
-                            }).toList(),
-                            onChanged: (val) {
-                              if (val != null) {
-                                setState(() {
-                                  _selectedPackage = val;
-                                  _packagePrice =
-                                      _packagePrices[val] ?? _packagePrice;
-                                });
-                              }
-                            },
-                          )
+                         DropdownButtonFormField<String>(
+  key: ValueKey(_selectedPackageId),
+  isExpanded: true,
+  value: _selectedPackageId.isNotEmpty ? _selectedPackageId : null,
+  decoration: const InputDecoration(
+    labelText: 'Paket Internet (Sinkron Website)',
+    contentPadding: EdgeInsets.symmetric(
+      horizontal: 10,
+      vertical: 8,
+    ),
+    border: OutlineInputBorder(),
+  ),
+  items: _availablePackages.map((pkg) {
+    return DropdownMenuItem(
+      value: pkg.id,
+      child: Text(
+        '${pkg.name} - ${pkg.formattedPrice}',
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 12),
+      ),
+    );
+  }).toList(),
+  onChanged: (val) {
+    if (val == null) return;
+
+    final pkg = _availablePackages.firstWhere(
+      (p) => p.id == val,
+      orElse: () => _availablePackages.first,
+    );
+
+    setState(() {
+      _selectedPackageId = pkg.id;
+      _selectedPackageName = pkg.name;
+      _packagePrice = pkg.price;
+    });
+  },
+)
                         else
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 8),
@@ -728,15 +739,23 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                                   return;
                                 }
                                 setState(() => _isSubmitting = true);
-                                final ok = await CustomerRepository()
-                                    .verifyPackageAndPayment(
-                                      customerId: widget.customer.id,
-                                      isPackageVerified: true,
-                                      paymentStatus:
-                                          widget.customer.paymentStatus,
-                                      updatedPackage: _selectedPackage,
-                                      updatedPrice: _packagePrice,
-                                    );
+                               if (_selectedPackageId.isEmpty) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text('Pilih paket terlebih dahulu.'),
+      backgroundColor: Colors.orange,
+    ),
+  );
+  return;
+}
+
+final ok = await CustomerRepository()
+    .verifyPackageAndPayment(
+      customerId: widget.customer.id,
+      isPackageVerified: true,
+      paymentStatus: widget.customer.paymentStatus,
+      updatedPackageId: _selectedPackageId,
+    );
                                 if (!mounted) return;
                                 setState(() => _isSubmitting = false);
                                 if (ok) {
@@ -859,19 +878,19 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                             ? null
                             : () async {
                                 setState(() => _isSubmitting = true);
-                                final ok = await CustomerRepository()
-                                    .verifyPackageAndPayment(
-                                      customerId: widget.customer.id,
-                                      isPackageVerified: true,
-                                      paymentStatus: _paymentStatus,
-                                      updatedPackage: _selectedPackage,
-                                      updatedPrice: _packagePrice,
-                                      paymentMethod:
-                                          _paymentStatus ==
-                                              PaymentStatus.sudahBayar
-                                          ? _paymentMethod
-                                          : null,
-                                    );
+                               final ok = await CustomerRepository()
+    .verifyPackageAndPayment(
+      customerId: widget.customer.id,
+      isPackageVerified: true,
+      paymentStatus: _paymentStatus,
+      updatedPackageId: _selectedPackageId.isEmpty
+          ? null
+          : _selectedPackageId,
+      paymentMethod:
+          _paymentStatus == PaymentStatus.sudahBayar
+              ? _paymentMethod
+              : null,
+    );
                                 if (!mounted) return;
                                 setState(() => _isSubmitting = false);
                                 if (ok) {
