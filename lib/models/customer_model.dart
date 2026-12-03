@@ -23,10 +23,8 @@ class CustomerModel {
   final String fullName;
   final String phoneNumber;
   final String address;
+  final String selectedPackageId;
   String selectedPackage;
-  final double latitude;
-  final double longitude;
-  final DateTime createdAt;
 
   CustomerStatus status;
 
