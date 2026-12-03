@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "85746947063",
+    "firebase_url": "https://pendataan-pelanggan-65611-default-rtdb.firebaseio.com",
+    "project_id": "pendataan-pelanggan-65611",
+    "storage_bucket": "pendataan-pelanggan-65611.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:85746947063:android:30edfb4e556ad3792b14f2",
+        "android_client_info": {
+          "package_name": "com.example.flutter_aplikasi"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDGI2dz6cRY1agHgsIlXF0AGc2iQUik42s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

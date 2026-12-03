@@ -26,6 +26,10 @@ class CustomerModel {
   final String selectedPackageId;
   String selectedPackage;
 
+  final double latitude;
+  final double longitude;
+  final DateTime createdAt;
+
   CustomerStatus status;
 
   final String nearestOdpCode;

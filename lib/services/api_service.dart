@@ -11,7 +11,8 @@ typedef PackagePriceMap = Map<String, int>;
 typedef HeaderMap = Map<String, String>;
 
 class ApiService {
-  static const String defaultProductionUrl = 'https://revisi-project.onrender.com';
+  static const String defaultProductionUrl =
+      'https://revisi-project.onrender.com';
   static const String defaultAdminApiKey = 'dev-local-only-key-32chars!';
   static const String _apiKeyPrefKey = 'admin_api_key';
 
@@ -30,6 +31,12 @@ class ApiService {
   }
 
   static Future<String> _getBaseUrl() async {
+    final savedUrl = await SettingsService().getApiBaseUrl();
+    return _normalizeBaseUrl(savedUrl);
+  }
+
+  /// Dipakai oleh service lain yang butuh base URL backend.
+  static Future<String> getPublicBaseUrl() async {
     final savedUrl = await SettingsService().getApiBaseUrl();
     return _normalizeBaseUrl(savedUrl);
   }
@@ -58,9 +65,9 @@ class ApiService {
   }
 
   static HeaderMap get _publicHeaders => const {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      };
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  };
 
   static String _extractServerError(http.Response response) {
     String msg = 'HTTP ${response.statusCode}';
@@ -107,36 +114,40 @@ class ApiService {
   }
 
   /// Publik: Ambil daftar paket aktif sebagai object PackageModel
-static Future<List<PackageModel>> fetchActivePackages() async {
-  try {
-    final baseUrl = await _getBaseUrl();
+  static Future<List<PackageModel>> fetchActivePackages() async {
+    try {
+      final baseUrl = await _getBaseUrl();
 
-    final response = await http
-        .get(Uri.parse('$baseUrl/api/packages'), headers: _publicHeaders)
-        .timeout(const Duration(seconds: 30));
+      final response = await http
+          .get(Uri.parse('$baseUrl/api/packages'), headers: _publicHeaders)
+          .timeout(const Duration(seconds: 30));
 
-    if (response.statusCode == 200) {
-      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
 
-      final dynamic rawList = decoded is List
-          ? decoded
-          : (decoded is Map ? (decoded['data'] ?? decoded['packages']) : null);
+        final dynamic rawList = decoded is List
+            ? decoded
+            : (decoded is Map
+                  ? (decoded['data'] ?? decoded['packages'])
+                  : null);
 
-      if (rawList is! List) return [];
+        if (rawList is! List) return [];
 
-      return rawList
-          .whereType<Map>()
-          .map((e) => PackageModel.fromJson(Map<String, dynamic>.from(e)))
-          .toList();
+        return rawList
+            .whereType<Map>()
+            .map((e) => PackageModel.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      }
+
+      debugPrint(
+        '[ApiService] fetchActivePackages status: ${response.statusCode}',
+      );
+    } catch (e) {
+      debugPrint('[ApiService] fetchActivePackages error: $e');
     }
 
-    debugPrint('[ApiService] fetchActivePackages status: ${response.statusCode}');
-  } catch (e) {
-    debugPrint('[ApiService] fetchActivePackages error: $e');
+    return [];
   }
-
-  return [];
-}
 
   /// Cek koneksi & validitas X-API-Key ke server backend
   static Future<bool> testConnection([String? customUrl]) async {
@@ -217,25 +228,26 @@ static Future<List<PackageModel>> fetchActivePackages() async {
 
         final dynamic rawList = decoded is List
             ? decoded
-            : (decoded is Map ? (decoded['data'] ?? decoded['packages']) : null);
+            : (decoded is Map
+                  ? (decoded['data'] ?? decoded['packages'])
+                  : null);
 
         if (rawList is! List) return {};
 
         final Map<String, int> result = {};
         for (final item in rawList) {
           if (item is Map) {
-            final name = (item['name'] ??
-                    item['nama_paket'] ??
-                    item['package_name'] ??
-                    item['title'] ??
-                    '')
-                .toString()
-                .trim();
+            final name =
+                (item['name'] ??
+                        item['nama_paket'] ??
+                        item['package_name'] ??
+                        item['title'] ??
+                        '')
+                    .toString()
+                    .trim();
 
-            final rawPrice = item['price'] ??
-                item['harga'] ??
-                item['package_price'] ??
-                0;
+            final rawPrice =
+                item['price'] ?? item['harga'] ?? item['package_price'] ?? 0;
             final price = rawPrice is num
                 ? rawPrice.toInt()
                 : int.tryParse(rawPrice.toString()) ?? 0;
@@ -357,45 +369,47 @@ static Future<List<PackageModel>> fetchActivePackages() async {
 
   /// Admin: Approve pendaftaran awal ATAU update status pembayaran di akhir
   static Future<bool> verifyPayment({
-  required String customerId,
-  required String paymentStatus,
-  required bool isPackageVerified,
-  String? paymentMethod,
-  String? updatedPackageId,
-}) async {
-  try {
-    final baseUrl = await _getBaseUrl();
-    final headers = await _authHeaders();
+    required String customerId,
+    required String paymentStatus,
+    required bool isPackageVerified,
+    String? paymentMethod,
+    String? updatedPackageId,
+  }) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
 
-    final Map<String, dynamic> body = {
-      'paymentStatus': paymentStatus,
-      'isPackageVerified': isPackageVerified,
-    };
+      final Map<String, dynamic> body = {
+        'paymentStatus': paymentStatus,
+        'isPackageVerified': isPackageVerified,
+      };
 
-    if (paymentMethod != null) {
-      body['paymentMethod'] = paymentMethod;
+      if (paymentMethod != null) {
+        body['paymentMethod'] = paymentMethod;
+      }
+
+      if (updatedPackageId != null && updatedPackageId.isNotEmpty) {
+        body['updatedPackageId'] = updatedPackageId;
+      }
+
+      final response = await http
+          .put(
+            Uri.parse(
+              '$baseUrl/api/admin/customers/$customerId/verify-payment',
+            ),
+            headers: headers,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 45));
+
+      debugPrint('[ApiService] PUT verify-payment -> ${response.statusCode}');
+
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] verifyPayment error: $e');
+      return false;
     }
-
-    if (updatedPackageId != null && updatedPackageId.isNotEmpty) {
-      body['updatedPackageId'] = updatedPackageId;
-    }
-
-    final response = await http
-        .put(
-          Uri.parse('$baseUrl/api/admin/customers/$customerId/verify-payment'),
-          headers: headers,
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 45));
-
-    debugPrint('[ApiService] PUT verify-payment -> ${response.statusCode}');
-
-    return response.statusCode >= 200 && response.statusCode < 300;
-  } catch (e) {
-    debugPrint('[ApiService] verifyPayment error: $e');
-    return false;
   }
-}
 
   /// Leader: Jadwalkan & tugaskan teknisi lapangan
   static Future<bool> scheduleTechnician({
@@ -408,15 +422,15 @@ static Future<List<PackageModel>> fetchActivePackages() async {
     try {
       final baseUrl = await _getBaseUrl();
       final headers = await _authHeaders();
-final Map<String, dynamic> body = {
-  'scheduledDate': scheduledDate,
-  'scheduledTimeSlot': scheduledTimeSlot,
-  'assignedTechnician': assignedTechnician,
-};
+      final Map<String, dynamic> body = {
+        'scheduledDate': scheduledDate,
+        'scheduledTimeSlot': scheduledTimeSlot,
+        'assignedTechnician': assignedTechnician,
+      };
 
-if (adminNotes != null) {
-  body['adminNotes'] = adminNotes;
-}
+      if (adminNotes != null) {
+        body['adminNotes'] = adminNotes;
+      }
       final response = await http
           .put(
             Uri.parse('$baseUrl/api/admin/customers/$customerId/schedule'),
@@ -468,22 +482,23 @@ if (adminNotes != null) {
     if (cleanId.isEmpty) {
       return (
         success: false,
-        error: 'ID pelanggan tidak ditemukan. Muat ulang halaman lalu coba lagi.',
+        error:
+            'ID pelanggan tidak ditemukan. Muat ulang halaman lalu coba lagi.',
       );
     }
 
     try {
       final baseUrl = await _getBaseUrl();
       final headers = await _authHeaders();
-final Map<String, dynamic> body = {
-  'modemSerialNumber': modemSerialNumber,
-  'odpPortUsed': odpPortUsed,
-  'opticalAttenuationDbm': opticalAttenuationDbm,
-};
+      final Map<String, dynamic> body = {
+        'modemSerialNumber': modemSerialNumber,
+        'odpPortUsed': odpPortUsed,
+        'opticalAttenuationDbm': opticalAttenuationDbm,
+      };
 
-if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
-  body['installationPhotoUrl'] = installationPhotoUrl;
-}
+      if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
+        body['installationPhotoUrl'] = installationPhotoUrl;
+      }
 
       if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
         body['installationPhotoUrl'] = installationPhotoUrl;
@@ -501,11 +516,7 @@ if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
       );
 
       final response = await http
-          .put(
-            Uri.parse(url),
-            headers: headers,
-            body: encodedBody,
-          )
+          .put(Uri.parse(url), headers: headers, body: encodedBody)
           .timeout(const Duration(seconds: 60));
 
       debugPrint(
@@ -520,7 +531,8 @@ if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
     } on TimeoutException {
       return (
         success: false,
-        error: 'Waktu koneksi habis (timeout). Server Render sedang bangun atau sinyal lambat, coba kirim ulang.',
+        error:
+            'Waktu koneksi habis (timeout). Server Render sedang bangun atau sinyal lambat, coba kirim ulang.',
       );
     } catch (e) {
       debugPrint('[ApiService] submitTechnicianReport error: $e');
@@ -537,9 +549,9 @@ if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
       final baseUrl = await _getBaseUrl();
       final headers = await _authHeaders();
       final Map<String, dynamic> body = {};
-if (adminFeedback != null) {
-  body['adminFeedback'] = adminFeedback;
-}
+      if (adminFeedback != null) {
+        body['adminFeedback'] = adminFeedback;
+      }
 
       final response = await http
           .put(
@@ -565,13 +577,13 @@ if (adminFeedback != null) {
     try {
       final baseUrl = await _getBaseUrl();
       final headers = await _authHeaders();
-final Map<String, dynamic> body = {
-  'revisionReason': revisionReason,
-};
+      final Map<String, dynamic> body = {'revisionReason': revisionReason};
 
       final response = await http
           .put(
-            Uri.parse('$baseUrl/api/admin/customers/$customerId/request-revision'),
+            Uri.parse(
+              '$baseUrl/api/admin/customers/$customerId/request-revision',
+            ),
             headers: headers,
             body: jsonEncode(body),
           )

@@ -1,13 +1,14 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'firebase_options.dart';
 import 'screens/auth/login_screen.dart';
 import 'utils/constants.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Firebase.initializeApp();
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
@@ -61,10 +62,7 @@ class MyApp extends StatelessWidget {
             color: AppConstants.textPrimary,
           ),
           shape: Border(
-            bottom: BorderSide(
-              color: AppConstants.hairlineBorder,
-              width: 1,
-            ),
+            bottom: BorderSide(color: AppConstants.hairlineBorder, width: 1),
           ),
         ),
         cardTheme: CardThemeData(

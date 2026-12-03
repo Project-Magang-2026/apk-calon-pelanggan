@@ -352,8 +352,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                         customerId: customer.id,
                                         isPackageVerified: true,
                                         paymentStatus: customer.paymentStatus,
-                                        updatedPackage: selectedPkgName,
-                                        updatedPrice: selectedPkgPrice,
+                                        updatedPackageId: activePackages
+                                            .where((p) => p.name == selectedPkgName)
+                                            .map((p) => p.id)
+                                            .firstOrNull,
                                       );
                                       if (!ctx.mounted) return;
                                       Navigator.pop(ctx);
@@ -678,7 +680,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         color: AppConstants.textSecondary,
         ),
       ),
-        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),

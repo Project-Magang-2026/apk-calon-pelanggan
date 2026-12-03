@@ -494,7 +494,7 @@ final List<PackageModel> _availablePackages = [];
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Tagihan Paket: $_selectedPackage (Rp $_packagePrice)',
+                          'Tagihan Paket: $_selectedPackageName (Rp $_packagePrice)',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -668,8 +668,7 @@ final List<PackageModel> _availablePackages = [];
                                 final ok = await CustomerRepository()
                                     .changeCustomerPackage(
                                   customer: widget.customer,
-                                  newPackage: _selectedPackage,
-                                  newPrice: _packagePrice,
+                                  newPackageId: _selectedPackageId,
                                 );
                                 if (!mounted) return;
                                 setState(() => _isSubmitting = false);
@@ -678,7 +677,7 @@ final List<PackageModel> _availablePackages = [];
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
                                       content: Text(
-                                        'Paket ${widget.customer.fullName} diubah ke $_selectedPackage',
+                                        'Paket ${widget.customer.fullName} diubah ke $_selectedPackageName',
                                       ),
                                       backgroundColor: Colors.green,
                                     ),

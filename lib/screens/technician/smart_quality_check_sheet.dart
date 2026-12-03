@@ -1,12 +1,11 @@
-import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
-import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import '../../services/storage_service.dart';
+
 import '../../models/customer_model.dart';
 import '../../services/customer_repository.dart';
+import '../../services/storage_service.dart';
 import '../../utils/constants.dart';
 
 class SmartQualityCheckSheet extends StatefulWidget {
@@ -21,43 +20,44 @@ class SmartQualityCheckSheet extends StatefulWidget {
 class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
   final TextEditingController _attenuationController = TextEditingController();
   final TextEditingController _snController = TextEditingController();
-  final ImagePicker _picker = ImagePicker();
-  final TextEditingController _attenuationController = TextEditingController();
-  final TextEditingController _snController = TextEditingController();
   final TextEditingController _odpPortController = TextEditingController();
+
+  final ImagePicker _picker = ImagePicker();
 
   XFile? _pickedPhoto;
   double? _attenuationValue;
   bool _isSubmitting = false;
+  String? _processMessage;
 
   @override
   void initState() {
     super.initState();
+
     if (widget.customer.opticalAttenuationDbm != null) {
       _attenuationValue = widget.customer.opticalAttenuationDbm;
-      _attenuationController.text =
-          widget.customer.opticalAttenuationDbm!.toString();
+      _attenuationController.text = widget.customer.opticalAttenuationDbm!
+          .toString();
     }
 
     if (widget.customer.modemSerialNumber != null &&
-    widget.customer.modemSerialNumber!.trim().isNotEmpty) {
-  _snController.text = widget.customer.modemSerialNumber!.trim();
-}
+        widget.customer.modemSerialNumber!.trim().isNotEmpty) {
+      _snController.text = widget.customer.modemSerialNumber!.trim();
+    }
 
-if (widget.customer.odpPortUsed != null &&
-    widget.customer.odpPortUsed!.trim().isNotEmpty &&
-    widget.customer.odpPortUsed!.trim() != '-') {
-  _odpPortController.text = widget.customer.odpPortUsed!.trim();
-}
+    if (widget.customer.odpPortUsed != null &&
+        widget.customer.odpPortUsed!.trim().isNotEmpty &&
+        widget.customer.odpPortUsed!.trim() != '-') {
+      _odpPortController.text = widget.customer.odpPortUsed!.trim();
+    }
   }
 
   @override
-void dispose() {
-  _attenuationController.dispose();
-  _snController.dispose();
-  _odpPortController.dispose();
-  super.dispose();
-}
+  void dispose() {
+    _attenuationController.dispose();
+    _snController.dispose();
+    _odpPortController.dispose();
+    super.dispose();
+  }
 
   bool get _hasAttenuationInput =>
       _attenuationController.text.trim().isNotEmpty;
@@ -69,88 +69,86 @@ void dispose() {
 
   bool get _hasNewPhoto => _pickedPhoto != null;
 
-  bool get _canSubmit => _isAcceptable && _hasNewPhoto && !_isSubmitting;
+  bool get _hasOdpPort {
+    final odpPort = _odpPortController.text.trim();
+    return odpPort.isNotEmpty && odpPort != '-';
+  }
 
-  void _onAttenuationChanged(String val) {
-    final parsed = double.tryParse(val.trim().replaceAll(',', '.'));
-    setState(() => _attenuationValue = parsed);
+  bool get _canSubmit =>
+      _isAcceptable && _hasOdpPort && _hasNewPhoto && !_isSubmitting;
+
+  void _onAttenuationChanged(String value) {
+    final parsed = double.tryParse(value.trim().replaceAll(',', '.'));
+
+    setState(() {
+      _attenuationValue = parsed;
+    });
   }
 
   Future<void> _pickPhoto(ImageSource source) async {
+    if (_isSubmitting) return;
+
     try {
       final photo = await _picker.pickImage(
         source: source,
-        imageQuality: 40,
-        maxWidth: 640,
-        maxHeight: 640,
+        imageQuality: 55,
+        maxWidth: 1280,
+        maxHeight: 1280,
       );
+
       if (photo != null) {
-        setState(() => _pickedPhoto = photo);
+        setState(() {
+          _pickedPhoto = photo;
+        });
       }
     } catch (_) {
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppConstants.brandRed,
           content: Text(
             source == ImageSource.camera
                 ? 'Gagal membuka kamera. Pastikan izin kamera aktif.'
-                : 'Gagal membuka galeri. Pastikan izin penyimpanan aktif.',
+                : 'Gagal membuka galeri. Pastikan izin penyimpanan/foto aktif.',
           ),
         ),
       );
     }
   }
 
-  Future<({String? dataUri, String? error})> _encodeCompactPhoto(
-    XFile photo,
-  ) async {
+  Future<bool> _validatePhotoSize() async {
+    if (_pickedPhoto == null) return false;
+
     try {
-      Uint8List bytes = await photo.readAsBytes();
-      final bool isPng = bytes.length >= 4 &&
-          bytes[0] == 0x89 &&
-          bytes[1] == 0x50 &&
-          bytes[2] == 0x4E &&
-          bytes[3] == 0x47;
-      String mimeType = isPng ? 'image/png' : 'image/jpeg';
+      final file = File(_pickedPhoto!.path);
+      final size = await file.length();
 
-      if (bytes.lengthInBytes > 220 * 1024) {
-        final codec = await ui.instantiateImageCodec(
-          bytes,
-          targetWidth: 480,
-        );
-        final frame = await codec.getNextFrame();
-        final byteData = await frame.image.toByteData(
-          format: ui.ImageByteFormat.png,
-        );
-        frame.image.dispose();
-        codec.dispose();
+      if (size > 3 * 1024 * 1024) {
+        if (!mounted) return false;
 
-        if (byteData != null) {
-          bytes = byteData.buffer.asUint8List();
-          mimeType = 'image/png';
-        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppConstants.brandRed,
+            content: Text(
+              'Ukuran foto terlalu besar. Maksimal 3 MB. Ambil foto ulang atau pilih foto lebih kecil.',
+            ),
+            duration: Duration(seconds: 5),
+          ),
+        );
+
+        return false;
       }
 
-      final base64Str = base64Encode(bytes);
-      if (base64Str.length > 750000) {
-        return (
-          dataUri: null,
-          error:
-              'Ukuran foto terlalu besar (${(base64Str.length / 1024).round()} KB). Ambil foto langsung dari kamera.',
-        );
-      }
-
-      return (
-        dataUri: 'data:$mimeType;base64,$base64Str',
-        error: null,
-      );
-    } catch (e) {
-      return (dataUri: null, error: 'Gagal memproses file foto: $e');
+      return true;
+    } catch (_) {
+      return true;
     }
   }
 
   Future<void> _submitReport() async {
+    if (_isSubmitting) return;
+
     if (_pickedPhoto == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -165,103 +163,111 @@ void dispose() {
       return;
     }
 
-   if (_snController.text.trim().isEmpty) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(
-      backgroundColor: AppConstants.statusWarning,
-      content: Text('Serial Number (SN) Modem wajib diisi.'),
-    ),
-  );
-
-  return;
-}
-
-if (_odpPortController.text.trim().isEmpty ||
-    _odpPortController.text.trim() == '-') {
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(
-      backgroundColor: AppConstants.statusWarning,
-      content: Text('ODP / Port wajib diisi dengan benar.'),
-    ),
-  );
-
-  return;
-}
-
-    if (!_isAcceptable || _attenuationValue == null) return;
-
-    setState(() => _isSubmitting = true);
-
-    try {
-  final photoUrl = await StorageService.uploadInstallationPhoto(
-    _pickedPhoto!,
-    widget.customer.id,
-  );
-
-  final result = await CustomerRepository().submitTechnicianReport(
-    customerId: widget.customer.id,
-    modemSerialNumber: _snController.text.trim(),
-    odpPortUsed: _odpPortController.text.trim(),
-    opticalAttenuationDbm: _attenuationValue!,
-    installationPhotoUrl: photoUrl,
-  );
-
-  if (!mounted) return;
-
-  setState(() => _isSubmitting = false);
-
-  if (result.success) {
-    Navigator.pop(context);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        backgroundColor: AppConstants.statusSuccess,
-        content: Text('Laporan terkirim! Menunggu verifikasi Leader.'),
-      ),
-    );
-  } else {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppConstants.brandRed,
-        content: Text(
-          result.error ?? 'Gagal mengirim laporan ke server. Coba lagi.',
-        ),
-        duration: const Duration(seconds: 6),
-      ),
-    );
-  }
-} catch (e) {
-  if (!mounted) return;
-
-  setState(() => _isSubmitting = false);
-
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      backgroundColor: AppConstants.brandRed,
-      content: Text('Gagal upload foto: $e'),
-      duration: const Duration(seconds: 6),
-    ),
-  );
-}
-
-    if (!mounted) return;
-    setState(() => _isSubmitting = false);
-
-    if (result.success) {
-      Navigator.pop(context);
+    if (_snController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          backgroundColor: AppConstants.statusSuccess,
-          content: Text('Laporan terkirim! Menunggu verifikasi Leader.'),
+          backgroundColor: AppConstants.statusWarning,
+          content: Text('Serial Number (SN) Modem wajib diisi.'),
         ),
       );
-    } else {
+      return;
+    }
+
+    final odpPort = _odpPortController.text.trim();
+
+    if (odpPort.isEmpty || odpPort == '-') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppConstants.statusWarning,
+          content: Text(
+            'ODP / Port wajib diisi. Contoh: ODP-MMD-PST-01 / Port 3',
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (!_isAcceptable || _attenuationValue == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppConstants.statusWarning,
+          content: Text(
+            'Redaman optik harus berada di rentang -25.5 sampai -14.0 dBm.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final isPhotoSizeValid = await _validatePhotoSize();
+    if (!isPhotoSizeValid) return;
+
+    setState(() {
+      _isSubmitting = true;
+      _processMessage = 'Mengupload foto bukti ke server...';
+    });
+
+    try {
+      final photoUrl = await StorageService.uploadInstallationPhoto(
+        _pickedPhoto!,
+        widget.customer.id,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _processMessage = 'Mengirim laporan teknisi...';
+      });
+
+      final result = await CustomerRepository().submitTechnicianReport(
+        customerId: widget.customer.id,
+        modemSerialNumber: _snController.text.trim(),
+        odpPortUsed: odpPort,
+        opticalAttenuationDbm: _attenuationValue!,
+        installationPhotoUrl: photoUrl,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _isSubmitting = false;
+        _processMessage = null;
+      });
+
+      if (result.success) {
+        final messenger = ScaffoldMessenger.of(context);
+
+        Navigator.pop(context);
+
+        messenger.showSnackBar(
+          const SnackBar(
+            backgroundColor: AppConstants.statusSuccess,
+            content: Text('Laporan terkirim! Menunggu verifikasi Leader.'),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppConstants.brandRed,
+            content: Text(
+              result.error ?? 'Gagal mengirim laporan ke server. Coba lagi.',
+            ),
+            duration: const Duration(seconds: 6),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isSubmitting = false;
+        _processMessage = null;
+      });
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppConstants.brandRed,
-          content: Text(
-            result.error ?? 'Gagal mengirim laporan ke server. Coba lagi.',
-          ),
+          content: Text('Gagal upload foto: $e'),
           duration: const Duration(seconds: 6),
         ),
       );
@@ -272,24 +278,23 @@ if (_odpPortController.text.trim().isEmpty ||
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
-    // Warna status redaman: netral saat kosong, hijau/merah setelah diisi
     final Color opmBorderColor = !_hasAttenuationInput
         ? AppConstants.hairlineBorder
         : _isAcceptable
-            ? AppConstants.statusSuccess.withValues(alpha: 0.45)
-            : AppConstants.brandRed.withValues(alpha: 0.5);
+        ? AppConstants.statusSuccess.withValues(alpha: 0.45)
+        : AppConstants.brandRed.withValues(alpha: 0.5);
 
     final Color opmBgColor = !_hasAttenuationInput
         ? AppConstants.surfaceSecondary
         : _isAcceptable
-            ? AppConstants.statusSuccessBg.withValues(alpha: 0.45)
-            : AppConstants.brandRedSoft;
+        ? AppConstants.statusSuccessBg.withValues(alpha: 0.45)
+        : AppConstants.brandRedSoft;
 
     final Color opmValueColor = !_hasAttenuationInput
         ? AppConstants.textPrimary
         : _isAcceptable
-            ? AppConstants.statusSuccess
-            : AppConstants.brandRed;
+        ? AppConstants.statusSuccess
+        : AppConstants.brandRed;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -303,7 +308,6 @@ if (_odpPortController.text.trim().isEmpty ||
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Drag Handle Ala iOS Sheet
             Center(
               child: Container(
                 width: 38,
@@ -316,7 +320,6 @@ if (_odpPortController.text.trim().isEmpty ||
               ),
             ),
 
-            // Header Sheet
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -368,7 +371,9 @@ if (_odpPortController.text.trim().isEmpty ||
                   ),
                 ),
                 IconButton(
-                  onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+                  onPressed: _isSubmitting
+                      ? null
+                      : () => Navigator.pop(context),
                   icon: const Icon(
                     Icons.close_rounded,
                     size: 20,
@@ -377,9 +382,9 @@ if (_odpPortController.text.trim().isEmpty ||
                 ),
               ],
             ),
+
             const SizedBox(height: 16),
 
-            // Catatan Revisi Leader (Jika Ada)
             if (widget.customer.needsRevision) ...[
               Container(
                 width: double.infinity,
@@ -420,7 +425,6 @@ if (_odpPortController.text.trim().isEmpty ||
               ),
             ],
 
-            // ==================== 1. REDAMAN OPTIK (OPM) ====================
             const Text(
               'Redaman Optik (OPM)',
               style: TextStyle(
@@ -502,8 +506,8 @@ if (_odpPortController.text.trim().isEmpty ||
                         !_hasAttenuationInput
                             ? Icons.info_outline_rounded
                             : _isAcceptable
-                                ? Icons.check_circle_rounded
-                                : Icons.error_outline_rounded,
+                            ? Icons.check_circle_rounded
+                            : Icons.error_outline_rounded,
                         size: 14,
                         color: !_hasAttenuationInput
                             ? AppConstants.textSecondary
@@ -515,8 +519,8 @@ if (_odpPortController.text.trim().isEmpty ||
                           !_hasAttenuationInput
                               ? 'Standar toleransi: -14.0 s/d -25.5 dBm'
                               : _isAcceptable
-                                  ? 'Memenuhi standar kualitas sinyal optik'
-                                  : 'Di luar standar (-14.0 s/d -25.5 dBm)',
+                              ? 'Memenuhi standar kualitas sinyal optik'
+                              : 'Di luar standar (-14.0 s/d -25.5 dBm)',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
@@ -531,9 +535,9 @@ if (_odpPortController.text.trim().isEmpty ||
                 ],
               ),
             ),
+
             const SizedBox(height: 16),
 
-            // ==================== 2. SERIAL NUMBER MODEM ====================
             const Text(
               'Serial Number (SN) Modem / ONT',
               style: TextStyle(
@@ -545,6 +549,7 @@ if (_odpPortController.text.trim().isEmpty ||
             const SizedBox(height: 6),
             TextField(
               controller: _snController,
+              enabled: !_isSubmitting,
               textCapitalization: TextCapitalization.characters,
               style: const TextStyle(
                 fontSize: 14,
@@ -560,37 +565,38 @@ if (_odpPortController.text.trim().isEmpty ||
                 ),
               ),
             ),
+
             const SizedBox(height: 16),
 
-const Text(
-  'ODP / Port yang Digunakan',
-  style: TextStyle(
-    fontSize: 13,
-    fontWeight: FontWeight.w600,
-    color: AppConstants.textPrimary,
-  ),
-),
+            const Text(
+              'ODP / Port yang Digunakan',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _odpPortController,
+              enabled: !_isSubmitting,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textPrimary,
+              ),
+              decoration: const InputDecoration(
+                hintText: 'Contoh: ODP-MMD-PST-01 / Port 3',
+                prefixIcon: Icon(
+                  Icons.settings_ethernet_outlined,
+                  size: 20,
+                  color: AppConstants.textSecondary,
+                ),
+              ),
+            ),
 
-const SizedBox(height: 6),
+            const SizedBox(height: 16),
 
-TextField(
-  controller: _odpPortController,
-  style: const TextStyle(
-    fontSize: 14,
-    fontWeight: FontWeight.w600,
-    color: AppConstants.textPrimary,
-  ),
-  decoration: const InputDecoration(
-    hintText: 'Contoh: ODP-MMD-PST-01 / Port 3',
-    prefixIcon: Icon(
-      Icons.settings_ethernet_outlined,
-      size: 20,
-      color: AppConstants.textSecondary,
-    ),
-  ),
-),
-
-            // ==================== 3. FOTO BUKTI PEMASANGAN ====================
             Text(
               widget.customer.needsRevision
                   ? 'Foto Bukti Perbaikan *'
@@ -623,8 +629,9 @@ TextField(
                               right: 10,
                               child: Material(
                                 color: Colors.black.withValues(alpha: 0.65),
-                                borderRadius:
-                                    BorderRadius.circular(AppStyle.radiusPill),
+                                borderRadius: BorderRadius.circular(
+                                  AppStyle.radiusPill,
+                                ),
                                 child: InkWell(
                                   borderRadius: BorderRadius.circular(
                                     AppStyle.radiusPill,
@@ -766,9 +773,9 @@ TextField(
                       ),
                     ),
             ),
+
             const SizedBox(height: 20),
 
-            // ==================== TOMBOL KIRIM LAPORAN ====================
             SizedBox(
               width: double.infinity,
               height: 50,
@@ -795,18 +802,34 @@ TextField(
                       ),
                 label: Text(
                   _isSubmitting
-                      ? 'Mengirim Laporan...'
+                      ? 'Memproses...'
                       : !_isAcceptable
-                          ? 'Isi Redaman Sesuai Standar'
-                          : !_hasNewPhoto
-                              ? 'Lampirkan Foto Bukti Dahulu'
-                              : (widget.customer.needsRevision
-                                  ? 'Kirim Ulang Laporan'
-                                  : 'Kirim Laporan ke Leader'),
+                      ? 'Isi Redaman Sesuai Standar'
+                      : !_hasOdpPort
+                      ? 'Isi ODP / Port Dahulu'
+                      : !_hasNewPhoto
+                      ? 'Lampirkan Foto Bukti Dahulu'
+                      : (widget.customer.needsRevision
+                            ? 'Kirim Ulang Laporan'
+                            : 'Kirim Laporan ke Leader'),
                 ),
                 onPressed: _canSubmit ? _submitReport : null,
               ),
             ),
+
+            if (_isSubmitting && _processMessage != null) ...[
+              const SizedBox(height: 10),
+              Center(
+                child: Text(
+                  _processMessage!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppConstants.textSecondary,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
