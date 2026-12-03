@@ -11,7 +11,7 @@ typedef PackagePriceMap = Map<String, int>;
 
 class ApiService {
   static const String defaultProductionUrl = 'https://revisi-project.onrender.com';
-  static const String defaultAdminApiKey = 'change-this-in-production-32chars!';
+  static const String defaultAdminApiKey = 'dev-local-only-key-32chars!';
   static const String _apiKeyPrefKey = 'admin_api_key';
 
   static String _normalizeBaseUrl(String raw) {
