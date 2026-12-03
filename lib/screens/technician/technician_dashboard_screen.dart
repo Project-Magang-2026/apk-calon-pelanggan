@@ -20,33 +20,36 @@ class TechnicianDashboardScreen extends StatefulWidget {
       _TechnicianDashboardScreenState();
 }
 
-class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
-    with SingleTickerProviderStateMixin {
+class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
   final CustomerRepository _repository = CustomerRepository();
   final AuthService _authService = AuthService();
-  late TabController _tabController;
+  late final PageController _pageController;
+  int _currentIndex = 0;
   String? _startingJobId;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-    _tabController.addListener(_onTabChanged);
-
+    _pageController = PageController();
     _repository.fetchJobsForTechnician(widget.technicianName);
     _repository.startAutoRefresh(technicianName: widget.technicianName);
   }
 
-  void _onTabChanged() {
-    if (mounted) setState(() {});
-  }
-
   @override
   void dispose() {
-    _tabController.removeListener(_onTabChanged);
-    _tabController.dispose();
+    _pageController.dispose();
     _repository.stopAutoRefresh();
     super.dispose();
+  }
+
+  void _onSegmentSelected(int index) {
+    if (_currentIndex == index) return;
+    setState(() => _currentIndex = index);
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   String _formatSchedule(CustomerModel job) {
@@ -318,7 +321,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
           ),
           body: Column(
             children: [
-              // Header Ringkas + iOS Segmented Control
+              // Header Ringkas + Segmented Control Kustom
               Container(
                 color: AppConstants.surfacePrimary,
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -385,7 +388,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
                     ),
                     const SizedBox(height: 14),
 
-                    // Segmented Control Ala SwiftUI
+                    // Segmented Control Kustom
                     Container(
                       padding: const EdgeInsets.all(3),
                       decoration: BoxDecoration(
@@ -420,12 +423,19 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
               ),
               const Divider(height: 1),
 
-              // Daftar Tugas per Kategori
+              // Daftar Tugas yang Dapat Digeser Kiri/Kanan Smooth
               Expanded(
-                child: TabBarView(
-                  controller: _tabController,
+                child: PageView(
+                  controller: _pageController,
+                  physics: const BouncingScrollPhysics(),
+                  onPageChanged: (index) {
+                    if (_currentIndex != index) {
+                      setState(() => _currentIndex = index);
+                    }
+                  },
                   children: [
                     _buildJobList(
+                      storageKey: 'tech_scheduled_jobs',
                       jobList: newScheduledJobs,
                       emptyIcon: Icons.assignment_turned_in_outlined,
                       emptyTitle: 'Belum Ada Jadwal Baru',
@@ -433,6 +443,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
                           'Penugasan akan tampil otomatis setelah Leader menjadwalkan instalasi.',
                     ),
                     _buildJobList(
+                      storageKey: 'tech_revision_jobs',
                       jobList: revisionJobs,
                       emptyIcon: Icons.verified_outlined,
                       emptyTitle: 'Tidak Ada Revisi',
@@ -455,15 +466,13 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
     required int count,
     required bool badgeAlert,
   }) {
-    final bool isSelected = _tabController.index == index;
+    final bool isSelected = _currentIndex == index;
 
     return GestureDetector(
-      onTap: () {
-        _tabController.animateTo(index);
-        setState(() {});
-      },
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _onSegmentSelected(index),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
+        duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
         decoration: BoxDecoration(
@@ -522,6 +531,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
   }
 
   Widget _buildJobList({
+    required String storageKey,
     required List<CustomerModel> jobList,
     required IconData emptyIcon,
     required String emptyTitle,
@@ -579,6 +589,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen>
       onRefresh: () =>
           _repository.fetchJobsForTechnician(widget.technicianName),
       child: ListView.separated(
+        key: PageStorageKey<String>(storageKey),
         padding: const EdgeInsets.all(16),
         itemCount: jobList.length,
         separatorBuilder: (_, __) => const SizedBox(height: 12),

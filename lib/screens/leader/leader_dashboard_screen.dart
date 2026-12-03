@@ -15,32 +15,35 @@ class LeaderDashboardScreen extends StatefulWidget {
   State<LeaderDashboardScreen> createState() => _LeaderDashboardScreenState();
 }
 
-class _LeaderDashboardScreenState extends State<LeaderDashboardScreen>
-    with SingleTickerProviderStateMixin {
+class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
   final CustomerRepository _repository = CustomerRepository();
   final AuthService _authService = AuthService();
-  late TabController _tabController;
+  late final PageController _pageController;
+  int _currentIndex = 0;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-    _tabController.addListener(_onTabChanged);
-
+    _pageController = PageController();
     _repository.fetchCustomers();
     _repository.startAutoRefresh();
   }
 
-  void _onTabChanged() {
-    if (mounted) setState(() {});
-  }
-
   @override
   void dispose() {
-    _tabController.removeListener(_onTabChanged);
-    _tabController.dispose();
+    _pageController.dispose();
     _repository.stopAutoRefresh();
     super.dispose();
+  }
+
+  void _onSegmentSelected(int index) {
+    if (_currentIndex == index) return;
+    setState(() => _currentIndex = index);
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   String _formatSchedule(CustomerModel c) {
@@ -217,7 +220,7 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen>
           ),
           body: Column(
             children: [
-              // Segmented Control Ala SwiftUI
+              // Menu Segmented Control Kustom
               Container(
                 color: AppConstants.surfacePrimary,
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
@@ -262,11 +265,19 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen>
               ),
               const Divider(height: 1),
 
+              // Konten Halaman yang Dapat Digeser Kiri/Kanan Smooth
               Expanded(
-                child: TabBarView(
-                  controller: _tabController,
+                child: PageView(
+                  controller: _pageController,
+                  physics: const BouncingScrollPhysics(),
+                  onPageChanged: (index) {
+                    if (_currentIndex != index) {
+                      setState(() => _currentIndex = index);
+                    }
+                  },
                   children: [
                     _buildCustomerList(
+                      storageKey: 'leader_schedule_list',
                       list: scheduleQueue,
                       emptyIcon: Icons.event_available_outlined,
                       emptyTitle: 'Antrean Jadwal Kosong',
@@ -274,6 +285,7 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen>
                           'Pelanggan baru yang siap dijadwalkan akan muncul di sini.',
                     ),
                     _buildCustomerList(
+                      storageKey: 'leader_verification_list',
                       list: verificationQueue,
                       emptyIcon: Icons.fact_check_outlined,
                       emptyTitle: 'Tidak Ada Laporan Menunggu',
@@ -281,6 +293,7 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen>
                           'Laporan pemasangan dari teknisi lapangan yang perlu diperiksa akan tampil di sini.',
                     ),
                     _buildCustomerList(
+                      storageKey: 'leader_monitoring_list',
                       list: progressAndDone,
                       emptyIcon: Icons.wifi_tethering_rounded,
                       emptyTitle: 'Belum Ada Aktivitas Lapangan',
@@ -303,14 +316,12 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen>
     required int count,
     required bool alertBadge,
   }) {
-    final bool selected = _tabController.index == index;
+    final bool selected = _currentIndex == index;
     return GestureDetector(
-      onTap: () {
-        _tabController.animateTo(index);
-        setState(() {});
-      },
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _onSegmentSelected(index),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
+        duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
         decoration: BoxDecoration(
@@ -369,6 +380,7 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen>
   }
 
   Widget _buildCustomerList({
+    required String storageKey,
     required List<CustomerModel> list,
     required IconData emptyIcon,
     required String emptyTitle,
@@ -424,6 +436,7 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen>
       color: AppConstants.brandNavy,
       onRefresh: () => _repository.fetchCustomers(),
       child: ListView.separated(
+        key: PageStorageKey<String>(storageKey),
         padding: const EdgeInsets.all(16),
         itemCount: list.length,
         separatorBuilder: (_, __) => const SizedBox(height: 12),

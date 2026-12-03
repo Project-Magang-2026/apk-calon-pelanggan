@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'screens/home_role_selector_screen.dart';
+import 'screens/auth/login_screen.dart';
 import 'utils/constants.dart';
 
 void main() {
@@ -220,7 +220,7 @@ class MyApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const HomeRoleSelectorScreen(),
+      home: const LoginScreen(),
     );
   }
 }

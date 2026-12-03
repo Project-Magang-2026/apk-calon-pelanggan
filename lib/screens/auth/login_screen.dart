@@ -100,26 +100,43 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       backgroundColor: AppConstants.canvasBackground,
       body: SafeArea(
-        child: Center(
+        child: Align(
+          alignment: Alignment.topCenter,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Baris Navigasi Atas (Kembali & Pengaturan Backend)
+                  // Header Atas: Logo di Kiri Atas + Tombol Pengaturan di Kanan
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      if (canPop)
+                      if (canPop) ...[
                         _buildTopIconButton(
                           icon: Icons.arrow_back_ios_new_rounded,
                           tooltip: 'Kembali',
                           onTap: () => Navigator.pop(context),
-                        )
-                      else
-                        const SizedBox(width: 40, height: 40),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      Image.asset(
+                        'assets/images/logo_mimedia.png',
+                        height: 40,
+                        fit: BoxFit.contain,
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'Operasional FTTH',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppConstants.textSecondary,
+                          ),
+                        ),
+                      ),
                       _buildTopIconButton(
                         icon: Icons.tune_rounded,
                         tooltip: 'Pengaturan Server',
@@ -134,31 +151,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 20),
-
-                  // Header Logo Mi-Media
-                  Center(
-                    child: Column(
-                      children: [
-                        Image.asset(
-                          'assets/images/logo_mimedia.png',
-                          height: 68,
-                          fit: BoxFit.contain,
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Portal Operasional Lapangan FTTH',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: AppConstants.textSecondary,
-                            letterSpacing: -0.1,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 24),
 
                   // Kartu Form Login (SwiftUI Grouped Surface)
                   Container(

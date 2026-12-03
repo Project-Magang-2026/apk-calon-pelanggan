@@ -19,13 +19,21 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   final CustomerRepository _repository = CustomerRepository();
   final AuthService _authService = AuthService();
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _chipScrollController = ScrollController();
 
-  CustomerStatus? _selectedStatusFilter;
+  late final PageController _pageController;
+  final List<CustomerStatus?> _statusTabs = [
+    null,
+    ...CustomerStatus.values,
+  ];
+
+  int _currentTabIndex = 0;
   String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
+    _pageController = PageController();
     _repository.fetchCustomers();
     _repository.fetchPackages();
     _repository.startAutoRefresh();
@@ -33,14 +41,40 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   @override
   void dispose() {
+    _pageController.dispose();
+    _chipScrollController.dispose();
     _searchController.dispose();
     _repository.stopAutoRefresh();
     super.dispose();
   }
 
-  List<CustomerModel> get _filteredCustomers {
+  void _onTabSelected(int index) {
+    if (_currentTabIndex == index) return;
+    setState(() => _currentTabIndex = index);
+    _scrollChipToIndex(index);
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _scrollChipToIndex(int index) {
+    if (!_chipScrollController.hasClients) return;
+    final targetOffset = (index * 110.0 - 60.0).clamp(
+      0.0,
+      _chipScrollController.position.maxScrollExtent,
+    );
+    _chipScrollController.animateTo(
+      targetOffset,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  List<CustomerModel> _customersForStatus(CustomerStatus? statusFilter) {
     return _repository.customers.where((c) {
-      if (_selectedStatusFilter != null && c.status != _selectedStatusFilter) {
+      if (statusFilter != null && c.status != statusFilter) {
         return false;
       }
       if (_searchQuery.isNotEmpty) {
@@ -394,7 +428,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             .length;
         final completedCount =
             all.where((c) => c.status == CustomerStatus.selesai).length;
-        final filtered = _filteredCustomers;
 
         return Scaffold(
           backgroundColor: AppConstants.canvasBackground,
@@ -481,7 +514,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
           body: Column(
             children: [
-              // Panel Ringkasan KPI + Pencarian + Filter Status
+              // Panel Ringkasan KPI + Pencarian + Menu Slide Status
               Container(
                 color: AppConstants.surfacePrimary,
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
@@ -570,8 +603,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 ),
                               );
                             },
-                            icon: const Icon(Icons.wifi_tethering_rounded,
-                                size: 17),
+                            icon: const Icon(
+                              Icons.wifi_tethering_rounded,
+                              size: 17,
+                            ),
                             label: const Text('Paket'),
                           ),
                         ),
@@ -579,24 +614,21 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                     const SizedBox(height: 10),
 
-                    // Chip Filter Status Horizontal
+                    // Chip Filter Status Horizontal (Sinkron dengan Slide Layar)
                     SizedBox(
                       height: 32,
-                      child: ListView(
+                      child: ListView.separated(
+                        controller: _chipScrollController,
                         scrollDirection: Axis.horizontal,
-                        children: [
-                          _buildFilterChip(label: 'Semua', status: null),
-                          const SizedBox(width: 6),
-                          ...CustomerStatus.values.map(
-                            (st) => Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: _buildFilterChip(
-                                label: st.label,
-                                status: st,
-                              ),
-                            ),
-                          ),
-                        ],
+                        itemCount: _statusTabs.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 6),
+                        itemBuilder: (_, index) {
+                          final st = _statusTabs[index];
+                          return _buildFilterChip(
+                            label: st == null ? 'Semua' : st.label,
+                            index: index,
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -604,10 +636,26 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ),
               const Divider(height: 1),
 
-              // Daftar Pelanggan
+              // Daftar Pelanggan (Bisa Digeser Kiri/Kanan Smooth)
               Expanded(
-                child: filtered.isEmpty
-                    ? Center(
+                child: PageView.builder(
+                  controller: _pageController,
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: _statusTabs.length,
+                  onPageChanged: (index) {
+                    if (_currentTabIndex != index) {
+                      setState(() => _currentTabIndex = index);
+                      _scrollChipToIndex(index);
+                    }
+                  },
+                  itemBuilder: (_, pageIndex) {
+                    final statusFilter = _statusTabs[pageIndex];
+                    final pageList = _customersForStatus(statusFilter);
+                    final storageKey =
+                        'admin_customers_${statusFilter?.name ?? 'all'}';
+
+                    if (pageList.isEmpty) {
+                      return Center(
                         child: Padding(
                           padding: const EdgeInsets.all(32),
                           child: Column(
@@ -650,19 +698,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             ],
                           ),
                         ),
-                      )
-                    : RefreshIndicator(
-                        color: AppConstants.brandNavy,
-                        onRefresh: () => _repository.fetchCustomers(),
-                        child: ListView.separated(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: filtered.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 12),
-                          itemBuilder: (_, index) =>
-                              _buildCustomerCard(filtered[index]),
-                        ),
+                      );
+                    }
+
+                    return RefreshIndicator(
+                      color: AppConstants.brandNavy,
+                      onRefresh: () => _repository.fetchCustomers(),
+                      child: ListView.separated(
+                        key: PageStorageKey<String>(storageKey),
+                        padding: const EdgeInsets.all(16),
+                        itemCount: pageList.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 12),
+                        itemBuilder: (_, index) =>
+                            _buildCustomerCard(pageList[index]),
                       ),
+                    );
+                  },
+                ),
               ),
             ],
           ),
@@ -709,12 +761,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Widget _buildFilterChip({
     required String label,
-    required CustomerStatus? status,
+    required int index,
   }) {
-    final bool isSelected = _selectedStatusFilter == status;
+    final bool isSelected = _currentTabIndex == index;
     return GestureDetector(
-      onTap: () => setState(() => _selectedStatusFilter = status),
-      child: Container(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _onTabSelected(index),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
           color: isSelected
@@ -740,182 +795,188 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Widget _buildCustomerCard(CustomerModel customer) {
-    return Container(
-      decoration: AppStyle.card(),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Baris 1: Nama + Status Pill
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  customer.fullName,
-                  style: const TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.25,
-                    color: AppConstants.textPrimary,
+    return _SwipeLeftDeleteWrapper(
+      key: ValueKey(customer.id),
+      onDelete: () => _confirmDeleteCustomer(customer),
+      child: Container(
+        decoration: AppStyle.card(),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Baris 1: Nama + Status Pill
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    customer.fullName,
+                    style: const TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.25,
+                      color: AppConstants.textPrimary,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: customer.status.badgeBackgroundColor,
-                  borderRadius: BorderRadius.circular(AppStyle.radiusPill),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: customer.status.color,
-                        shape: BoxShape.circle,
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: customer.status.badgeBackgroundColor,
+                    borderRadius: BorderRadius.circular(AppStyle.radiusPill),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: customer.status.color,
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      customer.status.label,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: customer.status.color,
+                      const SizedBox(width: 5),
+                      Text(
+                        customer.status.label,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: customer.status.color,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          // Baris 2: Badge Paket + Nomor HP
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppConstants.brandNavySoft,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  customer.selectedPackage,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppConstants.brandNavy,
+                    ],
                   ),
                 ),
-              ),
-              Text(
-                customer.phoneNumber,
-                style: AppStyle.tabularNumber.copyWith(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: AppConstants.textSecondary,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
+              ],
+            ),
+            const SizedBox(height: 8),
 
-          // Baris 3: Alamat Pemasangan
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 2),
-                child: Icon(
-                  Icons.location_on_outlined,
-                  size: 15,
-                  color: AppConstants.textTertiary,
+            // Baris 2: Badge Paket + Nomor HP
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppConstants.brandNavySoft,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    customer.selectedPackage,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppConstants.brandNavy,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  customer.address,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                Text(
+                  customer.phoneNumber,
+                  style: AppStyle.tabularNumber.copyWith(
                     fontSize: 12.5,
-                    height: 1.35,
+                    fontWeight: FontWeight.w500,
                     color: AppConstants.textSecondary,
                   ),
                 ),
-              ),
-            ],
-          ),
-
-          // Baris 4: Tim Teknisi (jika sudah dijadwalkan)
-          if (customer.assignedTechnician != null &&
-              customer.assignedTechnician!.trim().isNotEmpty) ...[
+              ],
+            ),
             const SizedBox(height: 8),
+
+            // Baris 3: Alamat Pemasangan
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
-                  Icons.engineering_outlined,
-                  size: 15,
-                  color: AppConstants.textTertiary,
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.location_on_outlined,
+                    size: 15,
+                    color: AppConstants.textTertiary,
+                  ),
                 ),
                 const SizedBox(width: 5),
                 Expanded(
                   child: Text(
-                    'Tim: ${customer.assignedTechnician}',
+                    customer.address,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
+                      fontSize: 12.5,
+                      height: 1.35,
                       color: AppConstants.textSecondary,
                     ),
                   ),
                 ),
               ],
             ),
-          ],
 
-          const SizedBox(height: 12),
-          const Divider(height: 1),
-          const SizedBox(height: 10),
-
-          // Baris 5: Aksi Cepat Admin
-          Row(
-            children: [
-              _buildSmallIconAction(
-                icon: Icons.chat_bubble_outline_rounded,
-                tooltip: 'Hubungi via WhatsApp / Telepon',
-                color: AppConstants.statusSuccess,
-                onTap: () => _contactCustomer(customer),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: SizedBox(
-                  height: 38,
-                  child: OutlinedButton.icon(
-                    onPressed: () => _showChangePackageSheet(customer),
-                    icon: const Icon(Icons.swap_horiz_rounded, size: 17),
-                    label: const Text('Ubah Paket'),
+            // Baris 4: Tim Teknisi (jika sudah dijadwalkan)
+            if (customer.assignedTechnician != null &&
+                customer.assignedTechnician!.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.engineering_outlined,
+                    size: 15,
+                    color: AppConstants.textTertiary,
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              _buildSmallIconAction(
-                icon: Icons.delete_outline_rounded,
-                tooltip: 'Hapus Pelanggan',
-                color: AppConstants.brandRed,
-                onTap: () => _confirmDeleteCustomer(customer),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      'Tim: ${customer.assignedTechnician}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: AppConstants.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
-          ),
-        ],
+
+            const SizedBox(height: 12),
+            const Divider(height: 1),
+            const SizedBox(height: 10),
+
+            // Baris 5: Aksi Cepat Admin
+            Row(
+              children: [
+                _buildSmallIconAction(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  tooltip: 'Hubungi via WhatsApp / Telepon',
+                  color: AppConstants.statusSuccess,
+                  onTap: () => _contactCustomer(customer),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SizedBox(
+                    height: 38,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _showChangePackageSheet(customer),
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 17),
+                      label: const Text('Ubah Paket'),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _buildSmallIconAction(
+                  icon: Icons.delete_outline_rounded,
+                  tooltip: 'Hapus Pelanggan',
+                  color: AppConstants.brandRed,
+                  onTap: () => _confirmDeleteCustomer(customer),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -944,6 +1005,125 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SwipeLeftDeleteWrapper extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onDelete;
+
+  const _SwipeLeftDeleteWrapper({
+    super.key,
+    required this.child,
+    required this.onDelete,
+  });
+
+  @override
+  State<_SwipeLeftDeleteWrapper> createState() =>
+      _SwipeLeftDeleteWrapperState();
+}
+
+class _SwipeLeftDeleteWrapperState extends State<_SwipeLeftDeleteWrapper> {
+  static const double _revealWidth = 84.0;
+  static const double _triggerThreshold = 122.0;
+
+  double _dragX = 0.0;
+  bool _isDragging = false;
+
+  void _onHorizontalDragUpdate(DragUpdateDetails details) {
+    setState(() {
+      _isDragging = true;
+      _dragX = (_dragX + details.delta.dx).clamp(-136.0, 0.0);
+    });
+  }
+
+  void _onHorizontalDragEnd(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0.0;
+    setState(() {
+      _isDragging = false;
+      if (_dragX <= -_triggerThreshold || velocity < -950) {
+        _dragX = 0.0;
+        widget.onDelete();
+      } else if (_dragX <= -(_revealWidth * 0.5) || velocity < -300) {
+        _dragX = -_revealWidth;
+      } else {
+        _dragX = 0.0;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isRevealed = _dragX < -4.0;
+    final double progress = (-_dragX / _revealWidth).clamp(0.0, 1.0);
+
+    return Stack(
+      alignment: Alignment.centerRight,
+      children: [
+        if (isRevealed)
+          Positioned.fill(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Opacity(
+                opacity: progress,
+                child: Transform.scale(
+                  scale: 0.9 + (0.1 * progress),
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() => _dragX = 0.0);
+                      widget.onDelete();
+                    },
+                    child: Container(
+                      width: 74,
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppConstants.brandRedSoft,
+                        borderRadius: BorderRadius.circular(AppStyle.radiusCard),
+                        border: Border.all(
+                          color: AppConstants.brandRed.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: const Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.delete_outline_rounded,
+                            color: AppConstants.brandRed,
+                            size: 21,
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'Hapus',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppConstants.brandRed,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragUpdate: _onHorizontalDragUpdate,
+          onHorizontalDragEnd: _onHorizontalDragEnd,
+          onTap: isRevealed ? () => setState(() => _dragX = 0.0) : null,
+          child: AnimatedContainer(
+            duration: _isDragging
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            transform: Matrix4.translationValues(_dragX, 0.0, 0.0),
+            child: widget.child,
+          ),
+        ),
+      ],
     );
   }
 }
