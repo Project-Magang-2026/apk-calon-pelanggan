@@ -325,51 +325,45 @@ class ApiService {
 
   /// Admin: Approve pendaftaran awal ATAU update status pembayaran di akhir
   static Future<bool> verifyPayment({
-    required String customerId,
-    required String paymentStatus,
-    required bool isPackageVerified,
-    String? paymentMethod,
-    String? updatedPackage,
-    int? updatedPrice,
-  }) async {
-    try {
-      final baseUrl = await _getBaseUrl();
-      final headers = await _authHeaders();
-      final Map<String, dynamic> body = {
-        'payment_status': paymentStatus,
-        'paymentStatus': paymentStatus,
-        'is_package_verified': isPackageVerified,
-        'isPackageVerified': isPackageVerified,
-      };
-      if (paymentMethod != null) {
-        body['payment_method'] = paymentMethod;
-        body['paymentMethod'] = paymentMethod;
-      }
-      if (updatedPackage != null) {
-        body['selected_package'] = updatedPackage;
-        body['selectedPackage'] = updatedPackage;
-        body['selectedPackageName'] = updatedPackage;
-      }
-      if (updatedPrice != null) {
-        body['package_price'] = updatedPrice;
-        body['packagePrice'] = updatedPrice;
-      }
+  required String customerId,
+  required String paymentStatus,
+  required bool isPackageVerified,
+  String? paymentMethod,
+  String? updatedPackageId,
+}) async {
+  try {
+    final baseUrl = await _getBaseUrl();
+    final headers = await _authHeaders();
 
-      final response = await http
-          .put(
-            Uri.parse('$baseUrl/api/admin/customers/$customerId/verify-payment'),
-            headers: headers,
-            body: jsonEncode(body),
-          )
-          .timeout(const Duration(seconds: 45));
+    final Map<String, dynamic> body = {
+      'paymentStatus': paymentStatus,
+      'isPackageVerified': isPackageVerified,
+    };
 
-      debugPrint('[ApiService] PUT verify-payment -> ${response.statusCode}');
-      return response.statusCode >= 200 && response.statusCode < 300;
-    } catch (e) {
-      debugPrint('[ApiService] verifyPayment error: $e');
-      return false;
+    if (paymentMethod != null) {
+      body['paymentMethod'] = paymentMethod;
     }
+
+    if (updatedPackageId != null && updatedPackageId.isNotEmpty) {
+      body['updatedPackageId'] = updatedPackageId;
+    }
+
+    final response = await http
+        .put(
+          Uri.parse('$baseUrl/api/admin/customers/$customerId/verify-payment'),
+          headers: headers,
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 45));
+
+    debugPrint('[ApiService] PUT verify-payment -> ${response.statusCode}');
+
+    return response.statusCode >= 200 && response.statusCode < 300;
+  } catch (e) {
+    debugPrint('[ApiService] verifyPayment error: $e');
+    return false;
   }
+}
 
   /// Leader: Jadwalkan & tugaskan teknisi lapangan
   static Future<bool> scheduleTechnician({
