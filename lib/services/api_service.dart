@@ -408,19 +408,15 @@ static Future<List<PackageModel>> fetchActivePackages() async {
     try {
       final baseUrl = await _getBaseUrl();
       final headers = await _authHeaders();
-      final Map<String, dynamic> body = {
-        'scheduled_date': scheduledDate,
-        'scheduledDate': scheduledDate,
-        'scheduled_time_slot': scheduledTimeSlot,
-        'scheduledTimeSlot': scheduledTimeSlot,
-        'assigned_technician': assignedTechnician,
-        'assignedTechnician': assignedTechnician,
-      };
-      if (adminNotes != null) {
-        body['admin_notes'] = adminNotes;
-        body['adminNotes'] = adminNotes;
-      }
+final Map<String, dynamic> body = {
+  'scheduledDate': scheduledDate,
+  'scheduledTimeSlot': scheduledTimeSlot,
+  'assignedTechnician': assignedTechnician,
+};
 
+if (adminNotes != null) {
+  body['adminNotes'] = adminNotes;
+}
       final response = await http
           .put(
             Uri.parse('$baseUrl/api/admin/customers/$customerId/schedule'),
@@ -479,14 +475,15 @@ static Future<List<PackageModel>> fetchActivePackages() async {
     try {
       final baseUrl = await _getBaseUrl();
       final headers = await _authHeaders();
-      final Map<String, dynamic> body = {
-        'modem_serial_number': modemSerialNumber,
-        'modemSerialNumber': modemSerialNumber,
-        'odp_port_used': odpPortUsed,
-        'odpPortUsed': odpPortUsed,
-        'optical_attenuation_dbm': opticalAttenuationDbm,
-        'opticalAttenuationDbm': opticalAttenuationDbm,
-      };
+final Map<String, dynamic> body = {
+  'modemSerialNumber': modemSerialNumber,
+  'odpPortUsed': odpPortUsed,
+  'opticalAttenuationDbm': opticalAttenuationDbm,
+};
+
+if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
+  body['installationPhotoUrl'] = installationPhotoUrl;
+}
 
       if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
         body['installationPhotoUrl'] = installationPhotoUrl;
@@ -540,10 +537,9 @@ static Future<List<PackageModel>> fetchActivePackages() async {
       final baseUrl = await _getBaseUrl();
       final headers = await _authHeaders();
       final Map<String, dynamic> body = {};
-      if (adminFeedback != null) {
-        body['admin_feedback'] = adminFeedback;
-        body['adminFeedback'] = adminFeedback;
-      }
+if (adminFeedback != null) {
+  body['adminFeedback'] = adminFeedback;
+}
 
       final response = await http
           .put(
@@ -569,12 +565,9 @@ static Future<List<PackageModel>> fetchActivePackages() async {
     try {
       final baseUrl = await _getBaseUrl();
       final headers = await _authHeaders();
-      final Map<String, dynamic> body = {
-        'revision_reason': revisionReason,
-        'revisionReason': revisionReason,
-        'admin_feedback': revisionReason,
-        'adminFeedback': revisionReason,
-      };
+final Map<String, dynamic> body = {
+  'revisionReason': revisionReason,
+};
 
       final response = await http
           .put(
