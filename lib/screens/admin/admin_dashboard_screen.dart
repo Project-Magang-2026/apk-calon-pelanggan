@@ -7,6 +7,7 @@ import '../../utils/constants.dart';
 import '../auth/login_screen.dart';
 import '../settings_screen.dart';
 import 'package_management_screen.dart';
+import 'poster_management_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -444,7 +445,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
     final existingMethod = customer.paymentMethod?.trim() ?? '';
     String selectedMethod;
-    final TextEditingController customMethodController = TextEditingController();
+    final TextEditingController customMethodController =
+        TextEditingController();
 
     if (existingMethod.isNotEmpty && paymentMethods.contains(existingMethod)) {
       selectedMethod = existingMethod;
@@ -990,7 +992,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       padding: const EdgeInsets.all(14),
                       decoration: AppStyle.groupedWell(),
                       child: const Text(
-                        'Belum ada daftar paket aktif. Tambahkan paket di menu Kelola Paket terlebih dahulu.',
+                        'Belum ada daftar paket aktif. Tambahkan paket di menu Custom Paket Internet terlebih dahulu.',
                         style: TextStyle(
                           fontSize: 12.5,
                           color: AppConstants.textSecondary,
@@ -1292,21 +1294,76 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ],
             ),
             actions: [
-              IconButton(
-                tooltip: 'Kelola Paket Internet',
+              PopupMenuButton<String>(
+                tooltip: 'Kelola Konten Website',
                 icon: const Icon(
-                  Icons.inventory_2_outlined,
+                  Icons.dashboard_customize_outlined,
                   size: 20,
                   color: AppConstants.brandNavy,
                 ),
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const PackageManagementScreen(),
-                    ),
-                  );
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+                  side: const BorderSide(color: AppConstants.hairlineBorder),
+                ),
+                onSelected: (value) {
+                  if (value == 'paket') {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const PackageManagementScreen(),
+                      ),
+                    );
+                  } else if (value == 'poster') {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const PosterManagementScreen(),
+                      ),
+                    );
+                  }
                 },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'paket',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.wifi_tethering_rounded,
+                          size: 18,
+                          color: AppConstants.brandNavy,
+                        ),
+                        SizedBox(width: 10),
+                        Text(
+                          'Custom Paket Internet',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'poster',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.campaign_outlined,
+                          size: 18,
+                          color: AppConstants.brandNavy,
+                        ),
+                        SizedBox(width: 10),
+                        Text(
+                          'Tambah / Kelola Poster',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
               IconButton(
                 tooltip: 'Pengaturan Server',
@@ -1374,68 +1431,41 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                     const SizedBox(height: 12),
 
-                    // Bar Pencarian + Tombol Kelola Paket Cepat
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _searchController,
-                            onChanged: (val) =>
-                                setState(() => _searchQuery = val.trim()),
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              color: AppConstants.textPrimary,
-                            ),
-                            decoration: InputDecoration(
-                              hintText:
-                                  'Cari nama, no. reg, alamat, atau paket...',
-                              isDense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 11,
-                              ),
-                              prefixIcon: const Icon(
-                                Icons.search_rounded,
-                                size: 19,
-                                color: AppConstants.textSecondary,
-                              ),
-                              suffixIcon: _searchQuery.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        size: 17,
-                                        color: AppConstants.textSecondary,
-                                      ),
-                                      onPressed: () {
-                                        _searchController.clear();
-                                        setState(() => _searchQuery = '');
-                                      },
-                                    )
-                                  : null,
-                            ),
-                          ),
+                    // Bar Pencarian
+                    TextField(
+                      controller: _searchController,
+                      onChanged: (val) =>
+                          setState(() => _searchQuery = val.trim()),
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        color: AppConstants.textPrimary,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'Cari nama, no. reg, alamat, atau paket...',
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 11,
                         ),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          height: 42,
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      const PackageManagementScreen(),
+                        prefixIcon: const Icon(
+                          Icons.search_rounded,
+                          size: 19,
+                          color: AppConstants.textSecondary,
+                        ),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  size: 17,
+                                  color: AppConstants.textSecondary,
                                 ),
-                              );
-                            },
-                            icon: const Icon(
-                              Icons.wifi_tethering_rounded,
-                              size: 17,
-                            ),
-                            label: const Text('Paket'),
-                          ),
-                        ),
-                      ],
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                      ),
                     ),
                     const SizedBox(height: 10),
 
