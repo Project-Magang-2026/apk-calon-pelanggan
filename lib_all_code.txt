@@ -1157,10 +1157,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
         final matchName = c.fullName.toLowerCase().contains(q);
+        final matchReg = c.registrationCode.toLowerCase().contains(q);
         final matchPhone = c.phoneNumber.toLowerCase().contains(q);
         final matchAddress = c.address.toLowerCase().contains(q);
         final matchPkg = c.selectedPackage.toLowerCase().contains(q);
-        return matchName || matchPhone || matchAddress || matchPkg;
+        return matchName || matchReg || matchPhone || matchAddress || matchPkg;
       }
       return true;
     }).toList();
@@ -1243,7 +1244,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${customer.fullName} • ${customer.phoneNumber}',
+                      '${customer.fullName} • ${customer.registrationCode.isNotEmpty ? customer.registrationCode : customer.phoneNumber}',
                       style: const TextStyle(
                         fontSize: 13,
                         color: AppConstants.textSecondary,
@@ -1293,7 +1294,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         padding: const EdgeInsets.all(14),
                         decoration: AppStyle.groupedWell(),
                         child: Text(
-                          'Paket dipilih: $selectedPkgName',
+                          'Paket dipilih: $selectedPkgName (Rp $selectedPkgPrice)',
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -1430,7 +1431,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                         isPackageVerified: true,
                                         paymentStatus: customer.paymentStatus,
                                         updatedPackageId: activePackages
-                                            .where((p) => p.name == selectedPkgName)
+                                            .where((p) =>
+                                                p.name == selectedPkgName)
                                             .map((p) => p.id)
                                             .firstOrNull,
                                       );
@@ -1465,7 +1467,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                       size: 18,
                                     ),
                               label: Text(
-                                isSaving ? 'Memproses...' : 'ACC & Kirim Leader',
+                                isSaving
+                                    ? 'Memproses...'
+                                    : 'ACC & Kirim Leader',
                               ),
                             ),
                           ),
@@ -1480,6 +1484,472 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         );
       },
     );
+  }
+
+  void _showPaymentAndPackageSheet(CustomerModel customer) {
+    final activePackages =
+        _repository.packages.where((p) => p.isActive).toList();
+
+    String selectedPkgId = customer.selectedPackageId;
+    String selectedPkgName = customer.selectedPackage;
+    int selectedPkgPrice = customer.packagePrice;
+
+    for (final p in activePackages) {
+      if (p.id == selectedPkgId || p.name == selectedPkgName) {
+        selectedPkgId = p.id;
+        selectedPkgName = p.name;
+        selectedPkgPrice = p.price;
+        break;
+      }
+    }
+
+    PaymentStatus paymentStatus = customer.paymentStatus;
+
+    const String otherOption = 'Lainnya (Isi Sendiri)';
+    const paymentMethods = [
+      'Transfer Bank BCA',
+      'Transfer Bank Mandiri',
+      'Transfer Bank BRI',
+      'Transfer Bank BNI',
+      'Transfer Bank BSI',
+      'Transfer Bank CIMB Niaga',
+      'QRIS (Semua E-Wallet & M-Banking)',
+      'E-Wallet (GoPay / OVO / DANA / ShopeePay)',
+      'Tunai via Teknisi / Kantor',
+      otherOption,
+    ];
+
+    final existingMethod = customer.paymentMethod?.trim() ?? '';
+    String selectedMethod;
+    final TextEditingController customMethodController = TextEditingController();
+
+    if (existingMethod.isNotEmpty && paymentMethods.contains(existingMethod)) {
+      selectedMethod = existingMethod;
+    } else if (existingMethod.isNotEmpty) {
+      selectedMethod = otherOption;
+      customMethodController.text = existingMethod;
+    } else {
+      selectedMethod = paymentMethods.first;
+    }
+
+    bool isSaving = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final isPaid = paymentStatus == PaymentStatus.sudahBayar;
+            final isOtherSelected = selectedMethod == otherOption;
+
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 12,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 16),
+                        decoration: BoxDecoration(
+                          color: AppConstants.hairlineBorderStrong,
+                          borderRadius:
+                              BorderRadius.circular(AppStyle.radiusPill),
+                        ),
+                      ),
+                    ),
+                    const Text(
+                      'Pembayaran & Paket Akhir',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
+                        color: AppConstants.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${customer.fullName} • ${customer.registrationCode.isNotEmpty ? customer.registrationCode : customer.phoneNumber}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: AppConstants.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // 1. Status Pembayaran
+                    const Text(
+                      'Status Pembayaran',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppConstants.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            borderRadius:
+                                BorderRadius.circular(AppStyle.radiusControl),
+                            onTap: isSaving
+                                ? null
+                                : () => setSheetState(
+                                      () => paymentStatus =
+                                          PaymentStatus.belumBayar,
+                                    ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              decoration: BoxDecoration(
+                                color: !isPaid
+                                    ? AppConstants.statusWarningBg
+                                    : AppConstants.surfaceSecondary,
+                                borderRadius: BorderRadius.circular(
+                                  AppStyle.radiusControl,
+                                ),
+                                border: Border.all(
+                                  color: !isPaid
+                                      ? AppConstants.statusWarning
+                                      : AppConstants.hairlineBorder,
+                                  width: !isPaid ? 1.4 : 1.0,
+                                ),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  'Belum Bayar',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: !isPaid
+                                        ? AppConstants.statusWarning
+                                        : AppConstants.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: InkWell(
+                            borderRadius:
+                                BorderRadius.circular(AppStyle.radiusControl),
+                            onTap: isSaving
+                                ? null
+                                : () => setSheetState(
+                                      () => paymentStatus =
+                                          PaymentStatus.sudahBayar,
+                                    ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              decoration: BoxDecoration(
+                                color: isPaid
+                                    ? AppConstants.statusSuccessBg
+                                    : AppConstants.surfaceSecondary,
+                                borderRadius: BorderRadius.circular(
+                                  AppStyle.radiusControl,
+                                ),
+                                border: Border.all(
+                                  color: isPaid
+                                      ? AppConstants.statusSuccess
+                                      : AppConstants.hairlineBorder,
+                                  width: isPaid ? 1.4 : 1.0,
+                                ),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  'Sudah Bayar / Lunas',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: isPaid
+                                        ? AppConstants.statusSuccess
+                                        : AppConstants.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    // 2. Metode Pembayaran (Muncul jika Lunas)
+                    if (isPaid) ...[
+                      const SizedBox(height: 14),
+                      const Text(
+                        'Metode Pembayaran',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppConstants.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      DropdownButtonFormField<String>(
+                        value: selectedMethod,
+                        isExpanded: true,
+                        items: paymentMethods
+                            .map(
+                              (m) => DropdownMenuItem(
+                                value: m,
+                                child: Text(
+                                  m,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: isSaving
+                            ? null
+                            : (val) {
+                                if (val != null) {
+                                  setSheetState(() => selectedMethod = val);
+                                }
+                              },
+                      ),
+                      if (isOtherSelected) ...[
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: customMethodController,
+                          enabled: !isSaving,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            color: AppConstants.textPrimary,
+                          ),
+                          decoration: const InputDecoration(
+                            hintText:
+                                'Tulis metode pembayaran (cth: Bank Danamon / SeaBank)',
+                            prefixIcon: Icon(
+                              Icons.edit_outlined,
+                              size: 18,
+                              color: AppConstants.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+
+                    const SizedBox(height: 16),
+
+                    // 3. Ubah Paket di dalam Sheet (sama seperti ACC awal)
+                    const Text(
+                      'Ubah Paket Layanan (Opsional)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppConstants.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (activePackages.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: AppStyle.groupedWell(),
+                        child: Text(
+                          'Paket saat ini: $selectedPkgName (Rp $selectedPkgPrice)',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppConstants.textPrimary,
+                          ),
+                        ),
+                      )
+                    else
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 200),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: activePackages.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 8),
+                          itemBuilder: (_, index) {
+                            final pkg = activePackages[index];
+                            final isSelected = selectedPkgId == pkg.id ||
+                                selectedPkgName == pkg.name;
+                            return InkWell(
+                              borderRadius:
+                                  BorderRadius.circular(AppStyle.radiusControl),
+                              onTap: isSaving
+                                  ? null
+                                  : () => setSheetState(() {
+                                        selectedPkgId = pkg.id;
+                                        selectedPkgName = pkg.name;
+                                        selectedPkgPrice = pkg.price;
+                                      }),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 11,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? AppConstants.brandNavySoft
+                                      : AppConstants.surfaceSecondary,
+                                  borderRadius: BorderRadius.circular(
+                                    AppStyle.radiusControl,
+                                  ),
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? AppConstants.brandNavy
+                                        : AppConstants.hairlineBorder,
+                                    width: isSelected ? 1.4 : 1.0,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            pkg.name,
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: isSelected
+                                                  ? AppConstants.brandNavy
+                                                  : AppConstants.textPrimary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${pkg.formattedSpeed} • ${pkg.formattedPrice}/bln',
+                                            style:
+                                                AppStyle.tabularNumber.copyWith(
+                                              fontSize: 12,
+                                              color: AppConstants.textSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(
+                                      isSelected
+                                          ? Icons.radio_button_checked_rounded
+                                          : Icons.radio_button_off_rounded,
+                                      color: isSelected
+                                          ? AppConstants.brandNavy
+                                          : AppConstants.textTertiary,
+                                      size: 20,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 20),
+
+                    // Tombol Simpan
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: isPaid
+                              ? AppConstants.statusSuccess
+                              : AppConstants.brandNavy,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: isSaving
+                            ? null
+                            : () async {
+                                String? finalPaymentMethod;
+                                if (isPaid) {
+                                  if (isOtherSelected) {
+                                    final customText =
+                                        customMethodController.text.trim();
+                                    if (customText.isEmpty) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        const SnackBar(
+                                          backgroundColor:
+                                              AppConstants.statusWarning,
+                                          content: Text(
+                                            'Mohon isi metode pembayaran terlebih dahulu.',
+                                          ),
+                                        ),
+                                      );
+                                      return;
+                                    }
+                                    finalPaymentMethod = customText;
+                                  } else {
+                                    finalPaymentMethod = selectedMethod;
+                                  }
+                                }
+
+                                setSheetState(() => isSaving = true);
+                                final ok = await _repository
+                                    .verifyPackageAndPayment(
+                                  customerId: customer.id,
+                                  isPackageVerified: true,
+                                  paymentStatus: paymentStatus,
+                                  paymentMethod: finalPaymentMethod,
+                                  updatedPackageId: selectedPkgId.isNotEmpty
+                                      ? selectedPkgId
+                                      : null,
+                                );
+                                if (!ctx.mounted) return;
+                                Navigator.pop(ctx);
+                                if (!mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    backgroundColor: ok
+                                        ? AppConstants.statusSuccess
+                                        : AppConstants.brandRed,
+                                    content: Text(
+                                      ok
+                                          ? (isPaid
+                                              ? '${customer.fullName} ditandai LUNAS ($finalPaymentMethod) & tersinkron ke website.'
+                                              : 'Status pembayaran & paket ${customer.fullName} diperbarui.')
+                                          : 'Gagal menyimpan status pembayaran.',
+                                    ),
+                                  ),
+                                );
+                              },
+                        icon: isSaving
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.save_rounded, size: 18),
+                        label: Text(
+                          isSaving
+                              ? 'Menyimpan...'
+                              : isPaid
+                                  ? 'Simpan & Tandai Lunas'
+                                  : 'Simpan Perubahan',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    ).whenComplete(() => customMethodController.dispose());
   }
 
   void _confirmRejectCustomer(CustomerModel customer) {
@@ -1568,7 +2038,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       margin: const EdgeInsets.only(bottom: 16),
                       decoration: BoxDecoration(
                         color: AppConstants.hairlineBorderStrong,
-                        borderRadius: BorderRadius.circular(AppStyle.radiusPill),
+                        borderRadius:
+                            BorderRadius.circular(AppStyle.radiusPill),
                       ),
                     ),
                   ),
@@ -1696,11 +2167,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           ? null
                           : () async {
                               setSheetState(() => isSaving = true);
-                              final ok =
-                                  await _repository.updateCustomerPackage(
-                                customer.id,
-                                selectedPkgName,
-                              );
+                              final selectedPkg = activePackages
+                                  .where((p) => p.name == selectedPkgName)
+                                  .firstOrNull;
+                              final ok = selectedPkg != null
+                                  ? await _repository.updateCustomerPackage(
+                                      customer.id,
+                                      selectedPkg.id,
+                                    )
+                                  : false;
                               if (!ctx.mounted) return;
                               Navigator.pop(ctx);
                               if (!mounted) return;
@@ -1750,13 +2225,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             letterSpacing: -0.3,
           ),
         ),
-       content: Text(
-        'Data pendaftaran atas nama ${customer.fullName} akan ditolak/diarsipkan dari antrean.',
-        style: const TextStyle(
-        fontSize: 13,
-        color: AppConstants.textSecondary,
+        content: Text(
+          'Data pendaftaran atas nama ${customer.fullName} akan ditolak/diarsipkan dari antrean.',
+          style: const TextStyle(
+            fontSize: 13,
+            color: AppConstants.textSecondary,
+          ),
         ),
-      ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -1989,7 +2464,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               color: AppConstants.textPrimary,
                             ),
                             decoration: InputDecoration(
-                              hintText: 'Cari nama, alamat, atau paket...',
+                              hintText:
+                                  'Cari nama, no. reg, alamat, atau paket...',
                               isDense: true,
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 12,
@@ -2224,6 +2700,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final bool needsAcc =
         customer.status == CustomerStatus.menungguJadwal &&
         !customer.isPackageVerified;
+    final bool isCompleted = customer.status == CustomerStatus.selesai;
+    final bool isPaid = customer.paymentStatus == PaymentStatus.sudahBayar;
 
     return _SwipeLeftDeleteWrapper(
       key: ValueKey(customer.id),
@@ -2239,19 +2717,35 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Baris 1: Nama + Status Pill
+            // Baris 1: Nama + Nomor Registrasi + Status Pill
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Text(
-                    customer.fullName,
-                    style: const TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.25,
-                      color: AppConstants.textPrimary,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        customer.fullName,
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.25,
+                          color: AppConstants.textPrimary,
+                        ),
+                      ),
+                      if (customer.registrationCode.trim().isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          'No. Reg: ${customer.registrationCode}',
+                          style: AppStyle.tabularNumber.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppConstants.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -2295,7 +2789,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
             const SizedBox(height: 8),
 
-            // Baris 2: Badge Paket + Nomor HP + Badge ACC
+            // Baris 2: Badge Paket + Badge ACC + Badge Pembayaran + Nomor HP
             Wrap(
               spacing: 8,
               runSpacing: 6,
@@ -2343,6 +2837,27 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                if (isCompleted)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: isPaid
+                          ? AppConstants.statusSuccessBg
+                          : AppConstants.statusWarningBg,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      isPaid ? 'Lunas' : 'Belum Bayar',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: isPaid
+                            ? AppConstants.statusSuccess
+                            : AppConstants.statusWarning,
+                      ),
                     ),
                   ),
                 Text(
@@ -2444,11 +2959,41 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             ),
                             label: const Text('ACC / Verifikasi'),
                           )
-                        : OutlinedButton.icon(
-                            onPressed: () => _showChangePackageSheet(customer),
-                            icon: const Icon(Icons.swap_horiz_rounded, size: 17),
-                            label: const Text('Ubah Paket'),
-                          ),
+                        : isCompleted
+                            ? ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: isPaid
+                                      ? AppConstants.statusSuccess
+                                      : AppConstants.brandNavy,
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size(0, 38),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                ),
+                                onPressed: () =>
+                                    _showPaymentAndPackageSheet(customer),
+                                icon: Icon(
+                                  isPaid
+                                      ? Icons.verified_rounded
+                                      : Icons.payments_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  isPaid
+                                      ? 'Lunas • Ubah'
+                                      : 'Konfirmasi Bayar',
+                                ),
+                              )
+                            : OutlinedButton.icon(
+                                onPressed: () =>
+                                    _showChangePackageSheet(customer),
+                                icon: const Icon(
+                                  Icons.swap_horiz_rounded,
+                                  size: 17,
+                                ),
+                                label: const Text('Ubah Paket'),
+                              ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -2564,7 +3109,8 @@ class _SwipeLeftDeleteWrapperState extends State<_SwipeLeftDeleteWrapper> {
                       margin: const EdgeInsets.symmetric(vertical: 4),
                       decoration: BoxDecoration(
                         color: AppConstants.brandRedSoft,
-                        borderRadius: BorderRadius.circular(AppStyle.radiusCard),
+                        borderRadius:
+                            BorderRadius.circular(AppStyle.radiusCard),
                         border: Border.all(
                           color: AppConstants.brandRed.withValues(alpha: 0.35),
                         ),
@@ -2612,7 +3158,6 @@ class _SwipeLeftDeleteWrapperState extends State<_SwipeLeftDeleteWrapper> {
     );
   }
 }
-
 
 ================================================================================
 FILE: lib/screens/admin/package_management_screen.dart
