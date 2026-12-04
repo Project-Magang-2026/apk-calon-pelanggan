@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/customer_model.dart';
 import '../models/package_model.dart';
+import '../models/poster_model.dart';
 import 'settings_service.dart';
 
 typedef PackagePriceMap = Map<String, int>;
@@ -593,6 +594,84 @@ class ApiService {
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (e) {
       debugPrint('[ApiService] requestRevision error: $e');
+      return false;
+    }
+  }
+
+ // ==================== POSTER / BROSUR WEB ====================
+
+  /// Admin: Ambil data poster promo yang sedang aktif/nonaktif
+  static Future<PosterModel?> fetchPromoPoster() async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final response = await http
+          .get(Uri.parse('$baseUrl/api/admin/poster'), headers: headers)
+          .timeout(const Duration(seconds: 30));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded['success'] == true && decoded['data'] != null) {
+          final data = decoded['data'];
+          if (data is Map) {
+            // Jika imageUrl kosong, anggap belum ada poster yang diupload
+            final imgUrl = (data['imageUrl'] ?? data['image_url'] ?? '').toString().trim();
+            if (imgUrl.isEmpty) return null;
+            return PosterModel.fromJson(Map<String, dynamic>.from(data));
+          }
+        }
+      }
+      debugPrint('[ApiService] fetchPromoPoster status: ${response.statusCode}');
+    } catch (e) {
+      debugPrint('[ApiService] fetchPromoPoster error: $e');
+    }
+    return null;
+  }
+
+  /// Admin: Simpan / Update poster promo (URL gambar, judul, status aktif)
+  static Future<bool> savePromoPoster({
+    required String imageUrl,
+    required String title,
+    required bool isActive,
+  }) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final body = {
+        'imageUrl': imageUrl,
+        'title': title,
+        'isActive': isActive,
+      };
+      final response = await http
+          .put(
+            Uri.parse('$baseUrl/api/admin/poster'),
+            headers: headers,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] savePromoPoster error: $e');
+      return false;
+    }
+  }
+
+  /// Admin: Hapus poster promo dari database
+  static Future<bool> deletePromoPoster() async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final response = await http
+          .delete(
+            Uri.parse('$baseUrl/api/admin/poster'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 30));
+
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] deletePromoPoster error: $e');
       return false;
     }
   }

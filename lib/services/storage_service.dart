@@ -134,4 +134,64 @@ class StorageService {
 
     return MediaType('image', 'jpeg');
   }
+
+  /// Upload gambar brosur/poster promo ke backend Go Fiber.
+  /// Endpoint: POST /api/uploads/poster
+  static Future<String> uploadPromoPoster(XFile photo) async {
+    final rawUrl = await SettingsService().getApiBaseUrl();
+    final baseUrl = _normalizeBaseUrl(rawUrl);
+    final apiKey = await ApiService.getAdminApiKey();
+
+    final file = File(photo.path);
+    if (!await file.exists()) {
+      throw Exception('File gambar brosur tidak ditemukan.');
+    }
+
+    // Batas ukuran 5 MB (sesuai konfigurasi backend)
+    final fileSize = await file.length();
+    if (fileSize > 5 * 1024 * 1024) {
+      throw Exception('Ukuran gambar brosur terlalu besar. Maksimal 5 MB.');
+    }
+
+    final uri = Uri.parse('$baseUrl/api/uploads/poster');
+    final request = http.MultipartRequest('POST', uri);
+    request.headers['X-API-Key'] = apiKey;
+    request.headers['Accept'] = 'application/json';
+
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        'photo', // field name yang diharapkan backend
+        photo.path,
+        contentType: _resolveContentType(photo),
+      ),
+    );
+
+    final streamedResponse = await request.send().timeout(
+      const Duration(seconds: 90),
+    );
+    final response = await http.Response.fromStream(streamedResponse);
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map) {
+        final url = decoded['url'];
+        if (url is String && url.trim().isNotEmpty) {
+          return url.trim();
+        }
+      }
+      throw Exception('Respons upload poster dari server tidak valid.');
+    }
+
+    String errorMessage = 'Gagal upload poster. HTTP ${response.statusCode}';
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map) {
+        final serverError = decoded['error'] ?? decoded['message'];
+        if (serverError != null && serverError.toString().trim().isNotEmpty) {
+          errorMessage = serverError.toString().trim();
+        }
+      }
+    } catch (_) {}
+    throw Exception(errorMessage);
+  }
 }
