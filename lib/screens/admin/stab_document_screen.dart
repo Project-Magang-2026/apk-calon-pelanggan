@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
@@ -40,6 +42,8 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
 
   // PENGESAHAN
   late final TextEditingController _companySignerController;
+  Uint8List? _companySignatureBytes;
+  Uint8List? _customerSignatureBytes;
 
   @override
   void initState() {
@@ -126,7 +130,30 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
           )
           .toList(),
       namaPerusahaanTtd: _companySignerController.text.trim(),
+      companySignatureBytes: _companySignatureBytes,
+      customerSignatureBytes: _customerSignatureBytes,
     );
+  }
+
+  Future<void> _openSignaturePad({required bool isCompany}) async {
+    final result = await showDialog<Uint8List>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _SignaturePadDialog(
+        title: isCompany
+            ? 'TTD Digital PT. Mitra Media Data'
+            : 'TTD Digital Pelanggan',
+      ),
+    );
+    if (result != null && mounted) {
+      setState(() {
+        if (isCompany) {
+          _companySignatureBytes = result;
+        } else {
+          _customerSignatureBytes = result;
+        }
+      });
+    }
   }
 
   Future<void> _pickActivationDate() async {
@@ -452,15 +479,46 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
           ),
           const SizedBox(height: 14),
 
-          // PENGESAHAN
+          // PENGESAHAN & TTD DIGITAL (2 KOLOM)
           _buildSectionCard(
-            title: 'PENGESAHAN (OPSIONAL)',
+            title: 'PENGESAHAN & TANDA TANGAN DIGITAL',
             children: [
               _buildTextField(
                 _companySignerController,
-                'Nama Perwakilan PT. Mitra Media Data',
+                'Nama Perwakilan PT. Mitra Media Data (Opsional)',
                 hint: 'Kosongkan jika ingin ditulis tangan saat tanda tangan',
-                bottomPadding: 0,
+              ),
+              const Text(
+                'Ketuk kotak di bawah untuk tanda tangan digital (opsional, langsung masuk ke PDF):',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppConstants.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _buildSignatureSlotCard(
+                      label: 'PT. Mitra Media Data',
+                      signatureBytes: _companySignatureBytes,
+                      onTap: () => _openSignaturePad(isCompany: true),
+                      onClear: () =>
+                          setState(() => _companySignatureBytes = null),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _buildSignatureSlotCard(
+                      label: 'Pelanggan',
+                      signatureBytes: _customerSignatureBytes,
+                      onTap: () => _openSignaturePad(isCompany: false),
+                      onClear: () =>
+                          setState(() => _customerSignatureBytes = null),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -494,6 +552,105 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildSignatureSlotCard({
+    required String label,
+    required Uint8List? signatureBytes,
+    required VoidCallback onTap,
+    required VoidCallback onClear,
+  }) {
+    final hasSignature = signatureBytes != null && signatureBytes.isNotEmpty;
+    return Container(
+      decoration: BoxDecoration(
+        color: AppConstants.surfaceSecondary,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: hasSignature
+              ? AppConstants.brandNavy.withValues(alpha: 0.45)
+              : AppConstants.hairlineBorder,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 6, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppConstants.textPrimary,
+                    ),
+                  ),
+                ),
+                if (hasSignature)
+                  InkWell(
+                    onTap: onClear,
+                    borderRadius: BorderRadius.circular(6),
+                    child: const Padding(
+                      padding: EdgeInsets.all(2),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 16,
+                        color: AppConstants.brandRed,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          InkWell(
+            onTap: onTap,
+            borderRadius: const BorderRadius.vertical(
+              bottom: Radius.circular(10),
+            ),
+            child: Container(
+              height: 92,
+              margin: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppConstants.hairlineBorder),
+              ),
+              alignment: Alignment.center,
+              child: hasSignature
+                  ? Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Image.memory(
+                        signatureBytes,
+                        fit: BoxFit.contain,
+                      ),
+                    )
+                  : const Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.draw_outlined,
+                          size: 22,
+                          color: AppConstants.textTertiary,
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'Ketuk untuk TTD',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppConstants.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -647,4 +804,241 @@ class _StabPdfPreviewScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SignaturePadDialog extends StatefulWidget {
+  final String title;
+
+  const _SignaturePadDialog({required this.title});
+
+  @override
+  State<_SignaturePadDialog> createState() => _SignaturePadDialogState();
+}
+
+class _SignaturePadDialogState extends State<_SignaturePadDialog> {
+  final List<List<Offset>> _strokes = [];
+  List<Offset>? _currentStroke;
+  Size _canvasSize = Size.zero;
+  bool _isSaving = false;
+
+  bool get _hasStrokes => _strokes.any((s) => s.isNotEmpty);
+
+  void _onPanStart(DragStartDetails details) {
+    setState(() {
+      _currentStroke = [details.localPosition];
+      _strokes.add(_currentStroke!);
+    });
+  }
+
+  void _onPanUpdate(DragUpdateDetails details) {
+    final pos = details.localPosition;
+    if (pos.dx < 0 ||
+        pos.dy < 0 ||
+        pos.dx > _canvasSize.width ||
+        pos.dy > _canvasSize.height) {
+      return;
+    }
+    setState(() {
+      _currentStroke?.add(pos);
+    });
+  }
+
+  void _onPanEnd(DragEndDetails details) {
+    _currentStroke = null;
+  }
+
+  Future<void> _saveSignature() async {
+    if (!_hasStrokes || _canvasSize.isEmpty || _isSaving) return;
+    setState(() => _isSaving = true);
+
+    try {
+      const double scale = 3.0;
+      final width = (_canvasSize.width * scale).ceil();
+      final height = (_canvasSize.height * scale).ceil();
+
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.scale(scale, scale);
+
+      final paint = Paint()
+        ..color = const Color(0xFF111827)
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 2.6
+        ..style = PaintingStyle.stroke;
+
+      for (final stroke in _strokes) {
+        if (stroke.length == 1) {
+          canvas.drawCircle(stroke.first, 1.4, paint..style = PaintingStyle.fill);
+          paint.style = PaintingStyle.stroke;
+        } else if (stroke.length > 1) {
+          final path = Path()..moveTo(stroke.first.dx, stroke.first.dy);
+          for (int i = 1; i < stroke.length; i++) {
+            final prev = stroke[i - 1];
+            final curr = stroke[i];
+            final mid = Offset(
+              (prev.dx + curr.dx) / 2,
+              (prev.dy + curr.dy) / 2,
+            );
+            path.quadraticBezierTo(prev.dx, prev.dy, mid.dx, mid.dy);
+          }
+          path.lineTo(stroke.last.dx, stroke.last.dy);
+          canvas.drawPath(path, paint);
+        }
+      }
+
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(width, height);
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+
+      if (byteData != null && mounted) {
+        Navigator.pop(context, byteData.buffer.asUint8List());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppConstants.textPrimary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Goreskan tanda tangan di area kotak putih di bawah ini.',
+              style: TextStyle(fontSize: 12, color: AppConstants.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              height: 210,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppConstants.brandNavy.withValues(alpha: 0.35),
+                  width: 1.2,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(9),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    _canvasSize = Size(
+                      constraints.maxWidth,
+                      constraints.maxHeight,
+                    );
+                    return GestureDetector(
+                      onPanStart: _onPanStart,
+                      onPanUpdate: _onPanUpdate,
+                      onPanEnd: _onPanEnd,
+                      child: CustomPaint(
+                        size: _canvasSize,
+                        painter: _SignaturePainter(strokes: _strokes),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _hasStrokes
+                      ? () => setState(() => _strokes.clear())
+                      : null,
+                  icon: const Icon(Icons.refresh_rounded, size: 17),
+                  label: const Text('Hapus'),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Batal'),
+                ),
+                const SizedBox(width: 6),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppConstants.brandNavy,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: _hasStrokes && !_isSaving ? _saveSignature : null,
+                  icon: const Icon(Icons.check_rounded, size: 17),
+                  label: Text(_isSaving ? 'Menyimpan...' : 'Simpan TTD'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SignaturePainter extends CustomPainter {
+  final List<List<Offset>> strokes;
+
+  _SignaturePainter({required this.strokes});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFF111827)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 2.6
+      ..style = PaintingStyle.stroke;
+
+    for (final stroke in strokes) {
+      if (stroke.length == 1) {
+        canvas.drawCircle(stroke.first, 1.4, paint..style = PaintingStyle.fill);
+        paint.style = PaintingStyle.stroke;
+      } else if (stroke.length > 1) {
+        final path = Path()..moveTo(stroke.first.dx, stroke.first.dy);
+        for (int i = 1; i < stroke.length; i++) {
+          final prev = stroke[i - 1];
+          final curr = stroke[i];
+          final mid = Offset(
+            (prev.dx + curr.dx) / 2,
+            (prev.dy + curr.dy) / 2,
+          );
+          path.quadraticBezierTo(prev.dx, prev.dy, mid.dx, mid.dy);
+        }
+        path.lineTo(stroke.last.dx, stroke.last.dy);
+        canvas.drawPath(path, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SignaturePainter oldDelegate) => true;
 }

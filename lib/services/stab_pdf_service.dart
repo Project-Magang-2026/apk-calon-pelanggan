@@ -45,6 +45,8 @@ class StabFormData {
 
   // PENGESAHAN
   String namaPerusahaanTtd;
+  Uint8List? companySignatureBytes;
+  Uint8List? customerSignatureBytes;
 
   StabFormData({
     required this.namaPelanggan,
@@ -62,6 +64,8 @@ class StabFormData {
     required this.lokasiPenyambungan,
     required this.equipmentList,
     this.namaPerusahaanTtd = '',
+    this.companySignatureBytes,
+    this.customerSignatureBytes,
   });
 
   static const List<String> standardServices = [
@@ -370,9 +374,9 @@ class StabPdfService {
   static pw.Widget _buildFieldRow(String label, String value) {
     final trimmed = value.trim();
     return pw.Padding(
-      padding: const pw.EdgeInsets.only(left: 24, bottom: 3),
+      padding: const pw.EdgeInsets.only(left: 24, bottom: 3.5),
       child: pw.Row(
-        crossAxisAlignment: pw.CrossAxisAlignment.end,
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
           pw.SizedBox(
             width: 118,
@@ -389,30 +393,27 @@ class StabPdfService {
             ),
           ),
           pw.Expanded(
-            child: pw.Container(
-              padding: const pw.EdgeInsets.only(bottom: 1.5),
-              decoration: trimmed.isEmpty
-                  ? const pw.BoxDecoration(
+            child: trimmed.isEmpty
+                ? pw.Container(
+                    height: 10,
+                    decoration: const pw.BoxDecoration(
                       border: pw.Border(
                         bottom: pw.BorderSide(
-                          color: PdfColors.grey600,
-                          width: 0.5,
+                          color: PdfColors.grey700,
+                          width: 0.6,
                           style: pw.BorderStyle.dotted,
                         ),
                       ),
-                    )
-                  : null,
-              child: pw.Text(
-                trimmed.isEmpty ? ' ' : trimmed,
-                style: pw.TextStyle(
-                  fontSize: 8.5,
-                  fontWeight: trimmed.isEmpty
-                      ? pw.FontWeight.normal
-                      : pw.FontWeight.bold,
-                  color: _textDark,
-                ),
-              ),
-            ),
+                    ),
+                  )
+                : pw.Text(
+                    trimmed,
+                    style: pw.TextStyle(
+                      fontSize: 8.5,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _textDark,
+                    ),
+                  ),
           ),
         ],
       ),
@@ -511,8 +512,8 @@ class StabPdfService {
         children: [
           if (logoImage != null)
             pw.Opacity(
-              opacity: 0.08,
-              child: pw.Image(logoImage, height: 64, fit: pw.BoxFit.contain),
+              opacity: 0.18,
+              child: pw.Image(logoImage, height: 76, fit: pw.BoxFit.contain),
             ),
           pw.Table(
             border: pw.TableBorder.all(color: _borderDark, width: 0.7),
@@ -691,10 +692,12 @@ class StabPdfService {
             _buildSignatureBox(
               title: 'PT. Mitra Media Data',
               signerName: companySignName,
+              signatureBytes: data.companySignatureBytes,
             ),
             _buildSignatureBox(
-              title: 'Pelanggan,',
+              title: 'Pelanggan',
               signerName: customerSignName,
+              signatureBytes: data.customerSignatureBytes,
             ),
           ],
         ),
@@ -705,7 +708,9 @@ class StabPdfService {
   static pw.Widget _buildSignatureBox({
     required String title,
     required String signerName,
+    Uint8List? signatureBytes,
   }) {
+    final hasSignature = signatureBytes != null && signatureBytes.isNotEmpty;
     return pw.SizedBox(
       width: 170,
       child: pw.Column(
@@ -718,7 +723,18 @@ class StabPdfService {
               color: _textDark,
             ),
           ),
-          pw.SizedBox(height: 44),
+          pw.Container(
+            height: 46,
+            alignment: pw.Alignment.center,
+            padding: const pw.EdgeInsets.symmetric(vertical: 2),
+            child: hasSignature
+                ? pw.Image(
+                    pw.MemoryImage(signatureBytes),
+                    height: 42,
+                    fit: pw.BoxFit.contain,
+                  )
+                : pw.SizedBox(),
+          ),
           pw.Container(
             width: 145,
             decoration: signerName.isEmpty
