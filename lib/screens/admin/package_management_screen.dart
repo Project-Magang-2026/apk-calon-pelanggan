@@ -77,7 +77,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
             existing.speedMbps % 1000 == 0)
         ? 'Gbps'
         : 'Mbps';
-    bool isPromo = existing?.isPromo ?? false;
+    bool isPopular = existing?.isPopular ?? false;
     bool isActive = existing?.isActive ?? true;
     bool isSubmitting = false;
 
@@ -344,7 +344,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                     }),
                     const SizedBox(height: 10),
 
-                    // Switch Status Promo (On/Off)
+                    // Switch Status Populer (On/Off)
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -358,7 +358,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Tandai sebagai Paket Promo',
+                                  'Tandai sebagai Paket Populer',
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
@@ -366,7 +366,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                                   ),
                                 ),
                                 Text(
-                                  'Aktifkan untuk menandai paket promo di website',
+                                  'Aktifkan untuk menandai paket populer di website',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: AppConstants.textSecondary,
@@ -376,10 +376,10 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                             ),
                           ),
                           Switch.adaptive(
-                            value: isPromo,
-                            activeTrackColor: AppConstants.brandRed,
+                            value: isPopular,
+                            activeTrackColor: AppConstants.brandNavy,
                             onChanged: (val) =>
-                                setSheetState(() => isPromo = val),
+                                setSheetState(() => isPopular = val),
                           ),
                         ],
                       ),
@@ -483,7 +483,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                                     description: descCtrl.text.trim(),
                                     features: features,
                                     isActive: isActive,
-                                    isPromo: isPromo,
+                                    isPopular: isPopular,
                                   );
                                 } else {
                                   ok = await _repository.addPackage(
@@ -493,7 +493,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                                     description: descCtrl.text.trim(),
                                     features: features,
                                     isActive: isActive,
-                                    isPromo: isPromo,
+                                    isPopular: isPopular,
                                   );
                                 }
 
@@ -747,29 +747,57 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                                     ],
                                   ),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: pkg.isActive
-                                        ? AppConstants.statusSuccessBg
-                                        : AppConstants.statusWaitingBg,
-                                    borderRadius: BorderRadius.circular(
-                                      AppStyle.radiusPill,
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (pkg.isPopular) ...[
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppConstants.brandNavySoft,
+                                          borderRadius: BorderRadius.circular(
+                                            AppStyle.radiusPill,
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'Populer',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppConstants.brandNavy,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: pkg.isActive
+                                            ? AppConstants.statusSuccessBg
+                                            : AppConstants.statusWaitingBg,
+                                        borderRadius: BorderRadius.circular(
+                                          AppStyle.radiusPill,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        pkg.isActive ? 'Aktif' : 'Nonaktif',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: pkg.isActive
+                                              ? AppConstants.statusSuccess
+                                              : AppConstants.textSecondary,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                  child: Text(
-                                    pkg.isActive ? 'Aktif' : 'Nonaktif',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: pkg.isActive
-                                          ? AppConstants.statusSuccess
-                                          : AppConstants.textSecondary,
-                                    ),
-                                  ),
+                                  ],
                                 ),
                               ],
                             ),
