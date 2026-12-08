@@ -95,13 +95,14 @@ CustomerModel({
   bool get isReadyForTechnician =>
       isPackageVerified && paymentStatus == PaymentStatus.sudahBayar;
 
-  bool get isAttenuationAcceptable {
+bool get isAttenuationAcceptable {
     if (opticalAttenuationDbm == null) return false;
-    return opticalAttenuationDbm! >= -25.0 && opticalAttenuationDbm! <= -14.0;
+    return opticalAttenuationDbm! >= -25.5 && opticalAttenuationDbm! <= -14.0;
   }
 
   CustomerModel copyWith({
     CustomerStatus? status,
+    String? selectedPackageId,
     String? selectedPackage,
     bool? isPackageVerified,
     PaymentStatus? paymentStatus,
@@ -121,12 +122,13 @@ CustomerModel({
     bool? needsRevision,
     DateTime? completedAt,
   }) {
-    return CustomerModel(
+return CustomerModel(
       id: id,
       registrationCode: registrationCode,
       fullName: fullName,
       phoneNumber: phoneNumber,
       address: address,
+      selectedPackageId: selectedPackageId ?? this.selectedPackageId,
       selectedPackage: selectedPackage ?? this.selectedPackage,
       latitude: latitude,
       longitude: longitude,
@@ -198,7 +200,10 @@ CustomerModel({
       fullName: map['fullName'] as String? ?? '',
       phoneNumber: map['phoneNumber'] as String? ?? '',
       address: map['address'] as String? ?? '',
-      selectedPackage: map['selectedPackage'] as String? ?? '30 Mbps Hemat Rumah',
+      selectedPackageId: map['selectedPackageId'] as String? ?? '',
+      selectedPackage: (map['selectedPackageName'] as String?) ??
+          (map['selectedPackage'] as String?) ??
+          '',
       latitude: (map['latitude'] as num?)?.toDouble() ?? 0.0,
       longitude: (map['longitude'] as num?)?.toDouble() ?? 0.0,
       createdAt: _parseDateTime(map['createdAt']) ?? DateTime.now(),
@@ -394,6 +399,8 @@ selectedPackage: getField<String>([
       'fullName': fullName,
       'phoneNumber': phoneNumber,
       'address': address,
+      'selectedPackageId': selectedPackageId,
+      'selectedPackageName': selectedPackage,
       'selectedPackage': selectedPackage,
       'latitude': latitude,
       'longitude': longitude,

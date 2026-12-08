@@ -118,10 +118,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   void _showApprovalSheet(CustomerModel customer) {
     final activePackages =
         _repository.packages.where((p) => p.isActive).toList();
+String selectedPkgId = customer.selectedPackageId;
     String selectedPkgName = customer.selectedPackage;
     int selectedPkgPrice = customer.packagePrice;
     for (final p in activePackages) {
-      if (p.name == selectedPkgName) {
+      if (p.id == selectedPkgId || p.name == selectedPkgName) {
+        selectedPkgId = p.id;
+        selectedPkgName = p.name;
         selectedPkgPrice = p.price;
         break;
       }
@@ -235,15 +238,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           itemCount: activePackages.length,
                           separatorBuilder: (_, __) =>
                               const SizedBox(height: 8),
-                          itemBuilder: (_, index) {
+itemBuilder: (_, index) {
                             final pkg = activePackages[index];
-                            final isSelected = selectedPkgName == pkg.name;
+                            final isSelected = selectedPkgId == pkg.id ||
+                                selectedPkgName == pkg.name;
                             return InkWell(
                               borderRadius:
                                   BorderRadius.circular(AppStyle.radiusControl),
                               onTap: isSaving
                                   ? null
                                   : () => setSheetState(() {
+                                        selectedPkgId = pkg.id;
                                         selectedPkgName = pkg.name;
                                         selectedPkgPrice = pkg.price;
                                       }),
@@ -350,16 +355,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   ? null
                                   : () async {
                                       setSheetState(() => isSaving = true);
-                                      final ok = await _repository
+final ok = await _repository
                                           .verifyPackageAndPayment(
                                         customerId: customer.id,
                                         isPackageVerified: true,
                                         paymentStatus: customer.paymentStatus,
-                                        updatedPackageId: activePackages
-                                            .where((p) =>
-                                                p.name == selectedPkgName)
-                                            .map((p) => p.id)
-                                            .firstOrNull,
+                                        updatedPackageId:
+                                            selectedPkgId.isNotEmpty
+                                                ? selectedPkgId
+                                                : null,
                                       );
                                       if (!ctx.mounted) return;
                                       Navigator.pop(ctx);

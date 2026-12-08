@@ -239,9 +239,9 @@ final List<PackageModel> _availablePackages = [];
                     ),
                     child: Column(
                       children: [
-                        if (_packagePrices.isNotEmpty)
-                         DropdownButtonFormField<String>(
-  key: ValueKey(_selectedPackageId),
+if (_availablePackages.isNotEmpty)
+                          DropdownButtonFormField<String>(
+                            key: ValueKey(_selectedPackageId),
   isExpanded: true,
   value: _selectedPackageId.isNotEmpty ? _selectedPackageId : null,
   decoration: const InputDecoration(
@@ -277,11 +277,19 @@ final List<PackageModel> _availablePackages = [];
     });
   },
 )
-                        else
+                        else if (_isLoadingPackages)
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 8),
                             child: Text(
                               'Memuat daftar paket dari website...',
+                              style: TextStyle(fontSize: 12, color: Colors.grey),
+                            ),
+                          )
+                        else
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              'Daftar paket aktif tidak tersedia.',
                               style: TextStyle(fontSize: 12, color: Colors.grey),
                             ),
                           ),
@@ -737,16 +745,16 @@ final List<PackageModel> _availablePackages = [];
                                   );
                                   return;
                                 }
+if (_selectedPackageId.isEmpty) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Pilih paket terlebih dahulu.'),
+                                      backgroundColor: Colors.orange,
+                                    ),
+                                  );
+                                  return;
+                                }
                                 setState(() => _isSubmitting = true);
-                               if (_selectedPackageId.isEmpty) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(
-      content: Text('Pilih paket terlebih dahulu.'),
-      backgroundColor: Colors.orange,
-    ),
-  );
-  return;
-}
 
 final ok = await CustomerRepository()
     .verifyPackageAndPayment(

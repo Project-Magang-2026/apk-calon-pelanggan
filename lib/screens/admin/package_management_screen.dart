@@ -530,10 +530,18 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                   ],
                 ),
               ),
-            );
-          },
-        );
+          );
       },
+    ).whenComplete(() {
+      nameCtrl.dispose();
+      speedCtrl.dispose();
+      priceCtrl.dispose();
+      descCtrl.dispose();
+      for (final ctrl in featureCtrls) {
+        ctrl.dispose();
+      }
+    });
+  }
     );
   }
 
