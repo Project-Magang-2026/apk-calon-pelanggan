@@ -4,6 +4,7 @@ import '../../models/customer_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
+import '../admin/stab_document_screen.dart';
 import '../auth/login_screen.dart';
 import 'smart_quality_check_sheet.dart';
 
@@ -809,6 +810,47 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
               ),
               const SizedBox(width: 10),
               Expanded(child: _buildPrimaryAction(job, isRevision, isStartingThis)),
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          // Baris 5: Akses STAB dari Admin & TTD Digital Pelanggan
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 38,
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => StabDocumentScreen(
+                          customer: job,
+                          isTechnicianMode: true,
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.draw_outlined, size: 16),
+                    label: const Text(
+                      'STAB & TTD Pelanggan',
+                      style: TextStyle(fontSize: 12.5),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 38,
+                child: OutlinedButton.icon(
+                  onPressed: () =>
+                      StabPdfPreviewScreen.openForCustomer(context, job),
+                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                  label: const Text(
+                    'PDF',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              ),
             ],
           ),
         ],

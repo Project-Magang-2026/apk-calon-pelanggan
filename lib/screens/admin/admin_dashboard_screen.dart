@@ -1896,13 +1896,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 const SizedBox(width: 8),
                 _buildSmallIconAction(
                   icon: Icons.description_outlined,
-                  tooltip: 'Buat / Cetak STAB (PDF)',
+                  tooltip: 'Isi / Edit STAB',
                   color: AppConstants.brandNavy,
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
                       builder: (_) => StabDocumentScreen(customer: customer),
                     ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _buildSmallIconAction(
+                  icon: Icons.picture_as_pdf_outlined,
+                  tooltip: 'Akses PDF STAB',
+                  color: AppConstants.brandRed,
+                  onTap: () => StabPdfPreviewScreen.openForCustomer(
+                    context,
+                    customer,
                   ),
                 ),
                 const SizedBox(width: 8),

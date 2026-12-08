@@ -5,14 +5,21 @@ import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 import '../../models/customer_model.dart';
 import '../../services/stab_pdf_service.dart';
+import '../../services/stab_storage_service.dart';
 import '../../utils/constants.dart';
 
 class StabDocumentScreen extends StatefulWidget {
   final CustomerModel customer;
 
+  /// Jika `true`, layar dibuka dari menu Teknisi:
+  /// menampilkan data STAB yang sudah diisi Admin + area TTD digital Pelanggan
+  /// + akses pratinjau/cetak/unduh PDF.
+  final bool isTechnicianMode;
+
   const StabDocumentScreen({
     super.key,
     required this.customer,
+    this.isTechnicianMode = false,
   });
 
   @override
@@ -45,29 +52,56 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
   Uint8List? _companySignatureBytes;
   Uint8List? _customerSignatureBytes;
 
+  bool _isLoadingSaved = true;
+  bool _isSaving = false;
+  bool _savedByAdmin = false;
+
   @override
   void initState() {
     super.initState();
     final initial = StabFormData.fromCustomer(widget.customer);
 
-    _namaController = TextEditingController(text: initial.namaPelanggan);
-    _nikController = TextEditingController(text: initial.nik);
-    _alamatController = TextEditingController(text: initial.alamatPelanggan);
-    _hpController = TextEditingController(text: initial.handphone);
-    _emailController = TextEditingController(text: initial.email);
-    _picController = TextEditingController(text: initial.pic);
-    _odcController = TextEditingController(text: initial.odc);
-    _odpController = TextEditingController(text: initial.odp);
+    _namaController = TextEditingController();
+    _nikController = TextEditingController();
+    _alamatController = TextEditingController();
+    _hpController = TextEditingController();
+    _emailController = TextEditingController();
+    _picController = TextEditingController();
+    _odcController = TextEditingController();
+    _odpController = TextEditingController();
+    _otherServiceController = TextEditingController();
+    _tanggalAktifasiController = TextEditingController();
+    _idPelangganController = TextEditingController();
+    _lokasiController = TextEditingController();
+    _companySignerController = TextEditingController();
+    _selectedService = '';
 
-    _selectedService = initial.jenisLayanan;
-    _otherServiceController =
-        TextEditingController(text: initial.layananLainnya);
-    _tanggalAktifasiController =
-        TextEditingController(text: initial.tanggalAktifasi);
-    _idPelangganController = TextEditingController(text: initial.idPelanggan);
-    _lokasiController = TextEditingController(text: initial.lokasiPenyambungan);
+    _applyFormData(initial);
+    _loadSavedStab();
+  }
 
-    for (final item in initial.equipmentList) {
+  void _applyFormData(StabFormData data) {
+    _namaController.text = data.namaPelanggan;
+    _nikController.text = data.nik;
+    _alamatController.text = data.alamatPelanggan;
+    _hpController.text = data.handphone;
+    _emailController.text = data.email;
+    _picController.text = data.pic;
+    _odcController.text = data.odc;
+    _odpController.text = data.odp;
+
+    _selectedService = data.jenisLayanan;
+    _otherServiceController.text = data.layananLainnya;
+    _tanggalAktifasiController.text = data.tanggalAktifasi;
+    _idPelangganController.text = data.idPelanggan;
+    _lokasiController.text = data.lokasiPenyambungan;
+
+    for (final row in _equipmentRows) {
+      row.dispose();
+    }
+    _equipmentRows.clear();
+
+    for (final item in data.equipmentList) {
       if (item.name.isNotEmpty ||
           item.qty.isNotEmpty ||
           item.unit.isNotEmpty ||
@@ -79,8 +113,25 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
       _equipmentRows.add(_EquipmentRowControllers());
     }
 
-    _companySignerController =
-        TextEditingController(text: initial.namaPerusahaanTtd);
+    _companySignerController.text = data.namaPerusahaanTtd;
+    _companySignatureBytes = data.companySignatureBytes;
+    _customerSignatureBytes = data.customerSignatureBytes;
+    _savedByAdmin = data.savedByAdmin;
+  }
+
+  Future<void> _loadSavedStab() async {
+    try {
+      final saved = await StabStorageService.loadStabData(widget.customer.id);
+      if (saved != null && mounted) {
+        setState(() {
+          _applyFormData(saved);
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingSaved = false);
+      }
+    }
   }
 
   @override
@@ -132,7 +183,46 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
       namaPerusahaanTtd: _companySignerController.text.trim(),
       companySignatureBytes: _companySignatureBytes,
       customerSignatureBytes: _customerSignatureBytes,
+      savedByAdmin: widget.isTechnicianMode ? _savedByAdmin : true,
     );
+  }
+
+  Future<bool> _saveToCloud({bool showFeedback = true}) async {
+    if (_isSaving) return false;
+    setState(() => _isSaving = true);
+    try {
+      final data = _collectFormData();
+      final synced = await StabStorageService.saveStabData(
+        customerId: widget.customer.id,
+        data: data,
+        updatedBy: widget.isTechnicianMode ? 'teknisi' : 'admin',
+      );
+      if (mounted) {
+        if (!widget.isTechnicianMode) {
+          setState(() => _savedByAdmin = true);
+        }
+        if (showFeedback) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                synced
+                    ? (widget.isTechnicianMode
+                        ? 'Tanda tangan pelanggan tersimpan & tersinkron ke Admin.'
+                        : 'STAB tersimpan & siap diakses dari HP Teknisi.')
+                    : 'Tersimpan lokal (gagal sinkron ke cloud, periksa koneksi internet).',
+              ),
+              backgroundColor:
+                  synced ? AppConstants.statusSuccess : AppConstants.statusWarning,
+            ),
+          );
+        }
+      }
+      return synced;
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
   }
 
   Future<void> _openSignaturePad({required bool isCompany}) async {
@@ -186,22 +276,31 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
     }
   }
 
-  void _openPdfPreview() {
+  Future<void> _openPdfPreview({bool saveFirst = false}) async {
+    if (saveFirst) {
+      await _saveToCloud(showFeedback: false);
+    }
+    if (!mounted) return;
     final data = _collectFormData();
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => _StabPdfPreviewScreen(data: data),
+        builder: (_) => StabPdfPreviewScreen(data: data),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final bool hasCustomerSig = _customerSignatureBytes != null &&
+        _customerSignatureBytes!.isNotEmpty;
+
     return Scaffold(
       backgroundColor: AppConstants.surfaceSecondary,
       appBar: AppBar(
-        title: const Text('Buat Surat STAB'),
+        title: Text(
+          widget.isTechnicianMode ? 'STAB & TTD Pelanggan' : 'Buat Surat STAB',
+        ),
         backgroundColor: AppConstants.surfacePrimary,
         foregroundColor: AppConstants.textPrimary,
         elevation: 0,
@@ -211,319 +310,20 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
         ),
         actions: [
           TextButton.icon(
-            onPressed: _openPdfPreview,
+            onPressed: _isLoadingSaved
+                ? null
+                : () => _openPdfPreview(saveFirst: !widget.isTechnicianMode),
             icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-            label: const Text('Preview PDF'),
+            label: const Text('Akses PDF'),
           ),
           const SizedBox(width: 6),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-        children: [
-          // Info banner
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppConstants.brandNavySoft,
-              borderRadius: BorderRadius.circular(AppStyle.radiusCard),
-              border: Border.all(
-                color: AppConstants.brandNavy.withValues(alpha: 0.2),
-              ),
-            ),
-            child: const Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 18,
-                  color: AppConstants.brandNavy,
-                ),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Data yang sudah ada dari pendaftaran otomatis terisi. Kolom yang masih kosong dapat diisi manual atau dibiarkan kosong untuk ditulis tangan setelah dicetak.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      height: 1.4,
-                      color: AppConstants.textPrimary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // I. DATA PELANGGAN
-          _buildSectionCard(
-            title: 'I. DATA PELANGGAN',
-            children: [
-              _buildTextField(_namaController, 'Nama Pelanggan'),
-              _buildTextField(
-                _nikController,
-                'NIK',
-                hint: 'Kosongkan jika belum ada',
-                keyboardType: TextInputType.number,
-              ),
-              _buildTextField(
-                _alamatController,
-                'Alamat Pelanggan',
-                maxLines: 2,
-              ),
-              _buildTextField(
-                _hpController,
-                'Handphone',
-                keyboardType: TextInputType.phone,
-              ),
-              _buildTextField(
-                _emailController,
-                'Email',
-                hint: 'Kosongkan jika belum ada',
-                keyboardType: TextInputType.emailAddress,
-              ),
-              _buildTextField(
-                _picController,
-                'PIC',
-                hint: 'Nama PIC / Teknisi (opsional)',
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildTextField(
-                      _odcController,
-                      'ODC',
-                      hint: 'Opsional',
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildTextField(
-                      _odpController,
-                      'ODP',
-                      hint: 'Kode ODP / Port',
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // II. LAYANAN
-          _buildSectionCard(
-            title: 'II. LAYANAN',
-            children: [
-              const Text(
-                'Jenis Layanan (Checkbox Template)',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppConstants.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: StabFormData.standardServices.map((svc) {
-                  final selected = _selectedService == svc;
-                  return FilterChip(
-                    label: Text(svc),
-                    selected: selected,
-                    selectedColor: AppConstants.brandNavySoft,
-                    checkmarkColor: AppConstants.brandNavy,
-                    labelStyle: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight:
-                          selected ? FontWeight.w600 : FontWeight.w500,
-                      color: selected
-                          ? AppConstants.brandNavy
-                          : AppConstants.textPrimary,
-                    ),
-                    onSelected: (val) {
-                      setState(() {
-                        _selectedService = val ? svc : '';
-                      });
-                    },
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 12),
-              _buildTextField(
-                _otherServiceController,
-                'Paket / Layanan Lainnya (Opsional)',
-                hint: 'Otomatis terisi jika paket tidak termasuk 4 pilihan di atas',
-              ),
-              _buildTextField(
-                _tanggalAktifasiController,
-                'Tanggal Aktifasi',
-                suffixIcon: IconButton(
-                  tooltip: 'Pilih Tanggal',
-                  icon: const Icon(Icons.calendar_today_outlined, size: 18),
-                  onPressed: _pickActivationDate,
-                ),
-              ),
-              _buildTextField(
-                _idPelangganController,
-                'ID Pelanggan',
-                hint: 'Nomor registrasi / ID pelanggan',
-              ),
-              _buildTextField(
-                _lokasiController,
-                'Lokasi Penyambungan',
-                maxLines: 2,
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // III. BERITA PEMASANGAN ALAT
-          _buildSectionCard(
-            title: 'III. BERITA PEMASANGAN ALAT',
-            trailing: TextButton.icon(
-              onPressed: _equipmentRows.length >= 6
-                  ? null
-                  : () {
-                      setState(() {
-                        _equipmentRows.add(_EquipmentRowControllers());
-                      });
-                    },
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Tambah Baris'),
-            ),
-            children: [
-              ...List.generate(_equipmentRows.length, (index) {
-                final row = _equipmentRows[index];
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppConstants.surfaceSecondary,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppConstants.hairlineBorder),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            'Alat #${index + 1}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppConstants.brandNavy,
-                            ),
-                          ),
-                          const Spacer(),
-                          if (_equipmentRows.length > 1)
-                            InkWell(
-                              onTap: () {
-                                setState(() {
-                                  final removed =
-                                      _equipmentRows.removeAt(index);
-                                  removed.dispose();
-                                });
-                              },
-                              child: const Padding(
-                                padding: EdgeInsets.all(4),
-                                child: Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 18,
-                                  color: AppConstants.brandRed,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      _buildTextField(
-                        row.name,
-                        'Nama Barang / Alat',
-                        hint: 'Contoh: Access Point / Drop Core',
-                      ),
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: _buildTextField(
-                              row.qty,
-                              'Qty',
-                              hint: '1',
-                              keyboardType: TextInputType.number,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            flex: 3,
-                            child: _buildTextField(
-                              row.unit,
-                              'Satuan',
-                              hint: 'Unit / Lot',
-                            ),
-                          ),
-                        ],
-                      ),
-                      _buildTextField(
-                        row.note,
-                        'Keterangan',
-                        hint: 'Contoh: Status dipinjamkan',
-                        bottomPadding: 0,
-                      ),
-                    ],
-                  ),
-                );
-              }),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // PENGESAHAN & TTD DIGITAL (2 KOLOM)
-          _buildSectionCard(
-            title: 'PENGESAHAN & TANDA TANGAN DIGITAL',
-            children: [
-              _buildTextField(
-                _companySignerController,
-                'Nama Perwakilan PT. Mitra Media Data (Opsional)',
-                hint: 'Kosongkan jika ingin ditulis tangan saat tanda tangan',
-              ),
-              const Text(
-                'Ketuk kotak di bawah untuk tanda tangan digital (opsional, langsung masuk ke PDF):',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppConstants.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: _buildSignatureSlotCard(
-                      label: 'PT. Mitra Media Data',
-                      signatureBytes: _companySignatureBytes,
-                      onTap: () => _openSignaturePad(isCompany: true),
-                      onClear: () =>
-                          setState(() => _companySignatureBytes = null),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildSignatureSlotCard(
-                      label: 'Pelanggan',
-                      signatureBytes: _customerSignatureBytes,
-                      onTap: () => _openSignaturePad(isCompany: false),
-                      onClear: () =>
-                          setState(() => _customerSignatureBytes = null),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ],
-      ),
+      body: _isLoadingSaved
+          ? const Center(child: CircularProgressIndicator())
+          : widget.isTechnicianMode
+              ? _buildTechnicianBody(hasCustomerSig)
+              : _buildAdminBody(hasCustomerSig),
       bottomNavigationBar: SafeArea(
         child: Container(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
@@ -533,24 +333,638 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
               top: BorderSide(color: AppConstants.hairlineBorder),
             ),
           ),
-          child: SizedBox(
-            height: 46,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppConstants.brandNavy,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+          child: widget.isTechnicianMode
+              ? Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: OutlinedButton.icon(
+                          onPressed: _isSaving
+                              ? null
+                              : () => _openPdfPreview(saveFirst: false),
+                          icon: const Icon(
+                            Icons.picture_as_pdf_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Lihat PDF'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: SizedBox(
+                        height: 46,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppConstants.brandNavy,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppStyle.radiusControl,
+                              ),
+                            ),
+                          ),
+                          onPressed: _isSaving
+                              ? null
+                              : () => _saveToCloud(showFeedback: true),
+                          icon: _isSaving
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.save_outlined, size: 18),
+                          label: Text(
+                            _isSaving ? 'Menyimpan...' : 'Simpan TTD Pelanggan',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: OutlinedButton.icon(
+                          onPressed: _isSaving
+                              ? null
+                              : () => _saveToCloud(showFeedback: true),
+                          icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                          label: const Text('Simpan ke Teknisi'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppConstants.brandNavy,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppStyle.radiusControl,
+                              ),
+                            ),
+                          ),
+                          onPressed: _isSaving
+                              ? null
+                              : () => _openPdfPreview(saveFirst: true),
+                          icon: const Icon(Icons.print_outlined, size: 18),
+                          label: const Text(
+                            'Simpan & PDF',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTechnicianBody(bool hasCustomerSig) {
+    final data = _collectFormData();
+    final activeService = data.jenisLayanan.isNotEmpty
+        ? data.jenisLayanan
+        : (data.layananLainnya.isNotEmpty ? data.layananLainnya : '-');
+    final filledEquip = data.equipmentList
+        .where((e) => e.name.trim().isNotEmpty)
+        .toList();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+      children: [
+        // Status banner untuk Teknisi
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: _savedByAdmin
+                ? AppConstants.statusSuccessBg
+                : AppConstants.statusWarningBg,
+            borderRadius: BorderRadius.circular(AppStyle.radiusCard),
+            border: Border.all(
+              color: (_savedByAdmin
+                      ? AppConstants.statusSuccess
+                      : AppConstants.statusWarning)
+                  .withValues(alpha: 0.35),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                _savedByAdmin
+                    ? Icons.verified_outlined
+                    : Icons.info_outline_rounded,
+                size: 18,
+                color: _savedByAdmin
+                    ? AppConstants.statusSuccess
+                    : AppConstants.statusWarning,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _savedByAdmin
+                      ? 'Data STAB sudah diisi oleh Admin. Pelanggan dapat meninjau ringkasan atau PDF, lalu tanda tangan digital langsung di bawah.'
+                      : 'Admin belum menyimpan STAB khusus. Data otomatis diambil dari pendaftaran; pelanggan tetap bisa tanda tangan digital di sini.',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    height: 1.4,
+                    color: AppConstants.textPrimary,
+                  ),
                 ),
               ),
-              onPressed: _openPdfPreview,
-              icon: const Icon(Icons.print_outlined, size: 19),
-              label: const Text(
-                'Pratinjau, Cetak & Unduh STAB (PDF)',
-                style: TextStyle(fontWeight: FontWeight.w600),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Ringkasan STAB dari Admin
+        _buildSectionCard(
+          title: 'RINGKASAN DATA STAB',
+          trailing: TextButton.icon(
+            onPressed: () => _openPdfPreview(saveFirst: false),
+            icon: const Icon(Icons.visibility_outlined, size: 16),
+            label: const Text('Buka PDF'),
+          ),
+          children: [
+            _buildSummaryRow('Nama Pelanggan', data.namaPelanggan),
+            if (data.nik.isNotEmpty) _buildSummaryRow('NIK', data.nik),
+            _buildSummaryRow('Alamat', data.alamatPelanggan),
+            _buildSummaryRow('Handphone', data.handphone),
+            if (data.email.isNotEmpty) _buildSummaryRow('Email', data.email),
+            if (data.pic.isNotEmpty) _buildSummaryRow('PIC', data.pic),
+            if (data.odc.isNotEmpty) _buildSummaryRow('ODC', data.odc),
+            if (data.odp.isNotEmpty) _buildSummaryRow('ODP', data.odp),
+            const Divider(height: 18),
+            _buildSummaryRow('Jenis Layanan', activeService),
+            _buildSummaryRow('Tanggal Aktifasi', data.tanggalAktifasi),
+            _buildSummaryRow('ID Pelanggan', data.idPelanggan),
+            if (filledEquip.isNotEmpty) ...[
+              const Divider(height: 18),
+              const Text(
+                'Alat Terpasang:',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppConstants.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              ...filledEquip.map(
+                (e) => Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Text(
+                    '• ${e.name} (${e.qty} ${e.unit}) — ${e.note}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppConstants.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // TTD Digital (2 Kolom) — Pelanggan bisa TTD langsung di HP Teknisi
+        _buildSectionCard(
+          title: 'TANDA TANGAN DIGITAL PELANGGAN',
+          children: [
+            Text(
+              hasCustomerSig
+                  ? 'Tanda tangan pelanggan sudah terisi. Ketuk kotak Pelanggan jika ingin mengulang, lalu tekan "Simpan TTD Pelanggan".'
+                  : 'Minta pelanggan mengetuk kotak "Pelanggan" di bawah untuk membubuhkan tanda tangan digital.',
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.4,
+                color: AppConstants.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _buildSignatureSlotCard(
+                    label: 'PT. Mitra Media Data',
+                    signatureBytes: _companySignatureBytes,
+                    readOnly: true,
+                    emptyLabel: 'Menunggu TTD Admin',
+                    onTap: () {},
+                    onClear: () {},
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildSignatureSlotCard(
+                    label: 'Pelanggan',
+                    signatureBytes: _customerSignatureBytes,
+                    emptyLabel: 'Ketuk untuk TTD',
+                    onTap: () => _openSignaturePad(isCompany: false),
+                    onClear: () =>
+                        setState(() => _customerSignatureBytes = null),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSummaryRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 116,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppConstants.textSecondary,
               ),
             ),
           ),
+          const Text(': ', style: TextStyle(fontSize: 12.5)),
+          Expanded(
+            child: Text(
+              value.trim().isEmpty ? '-' : value.trim(),
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdminBody(bool hasCustomerSig) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+      children: [
+        // Info banner + status sinkronisasi
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppConstants.brandNavySoft,
+            borderRadius: BorderRadius.circular(AppStyle.radiusCard),
+            border: Border.all(
+              color: AppConstants.brandNavy.withValues(alpha: 0.2),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 18,
+                    color: AppConstants.brandNavy,
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Isi kolom STAB lalu tekan "Simpan ke Teknisi" agar teknisi bisa membuka STAB ini dan meminta TTD digital pelanggan di lokasi.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.4,
+                        color: AppConstants.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_savedByAdmin || hasCustomerSig) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (_savedByAdmin)
+                      _buildStatusBadge(
+                        'Tersimpan untuk Teknisi',
+                        AppConstants.brandNavy,
+                        Colors.white,
+                      ),
+                    if (hasCustomerSig)
+                      _buildStatusBadge(
+                        'Sudah TTD Pelanggan',
+                        AppConstants.statusSuccess,
+                        Colors.white,
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // I. DATA PELANGGAN
+        _buildSectionCard(
+          title: 'I. DATA PELANGGAN',
+          children: [
+            _buildTextField(_namaController, 'Nama Pelanggan'),
+            _buildTextField(
+              _nikController,
+              'NIK',
+              hint: 'Kosongkan jika belum ada',
+              keyboardType: TextInputType.number,
+            ),
+            _buildTextField(
+              _alamatController,
+              'Alamat Pelanggan',
+              maxLines: 2,
+            ),
+            _buildTextField(
+              _hpController,
+              'Handphone',
+              keyboardType: TextInputType.phone,
+            ),
+            _buildTextField(
+              _emailController,
+              'Email',
+              hint: 'Kosongkan jika belum ada',
+              keyboardType: TextInputType.emailAddress,
+            ),
+            _buildTextField(
+              _picController,
+              'PIC',
+              hint: 'Nama PIC / Teknisi (opsional)',
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: _buildTextField(
+                    _odcController,
+                    'ODC',
+                    hint: 'Opsional',
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildTextField(
+                    _odpController,
+                    'ODP',
+                    hint: 'Kode ODP / Port',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // II. LAYANAN
+        _buildSectionCard(
+          title: 'II. LAYANAN',
+          children: [
+            const Text(
+              'Jenis Layanan (Checkbox Template)',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: StabFormData.standardServices.map((svc) {
+                final selected = _selectedService == svc;
+                return FilterChip(
+                  label: Text(svc),
+                  selected: selected,
+                  selectedColor: AppConstants.brandNavySoft,
+                  checkmarkColor: AppConstants.brandNavy,
+                  labelStyle: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected
+                        ? AppConstants.brandNavy
+                        : AppConstants.textPrimary,
+                  ),
+                  onSelected: (val) {
+                    setState(() {
+                      _selectedService = val ? svc : '';
+                    });
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+            _buildTextField(
+              _otherServiceController,
+              'Paket / Layanan Lainnya (Opsional)',
+              hint: 'Otomatis terisi jika paket tidak termasuk 4 pilihan di atas',
+            ),
+            _buildTextField(
+              _tanggalAktifasiController,
+              'Tanggal Aktifasi',
+              suffixIcon: IconButton(
+                tooltip: 'Pilih Tanggal',
+                icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                onPressed: _pickActivationDate,
+              ),
+            ),
+            _buildTextField(
+              _idPelangganController,
+              'ID Pelanggan',
+              hint: 'Nomor registrasi / ID pelanggan',
+            ),
+            _buildTextField(
+              _lokasiController,
+              'Lokasi Penyambungan',
+              maxLines: 2,
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // III. BERITA PEMASANGAN ALAT
+        _buildSectionCard(
+          title: 'III. BERITA PEMASANGAN ALAT',
+          trailing: TextButton.icon(
+            onPressed: _equipmentRows.length >= 6
+                ? null
+                : () {
+                    setState(() {
+                      _equipmentRows.add(_EquipmentRowControllers());
+                    });
+                  },
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Tambah Baris'),
+          ),
+          children: [
+            ...List.generate(_equipmentRows.length, (index) {
+              final row = _equipmentRows[index];
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppConstants.surfaceSecondary,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppConstants.hairlineBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Alat #${index + 1}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppConstants.brandNavy,
+                          ),
+                        ),
+                        const Spacer(),
+                        if (_equipmentRows.length > 1)
+                          InkWell(
+                            onTap: () {
+                              setState(() {
+                                final removed = _equipmentRows.removeAt(index);
+                                removed.dispose();
+                              });
+                            },
+                            child: const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                                color: AppConstants.brandRed,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    _buildTextField(
+                      row.name,
+                      'Nama Barang / Alat',
+                      hint: 'Contoh: Access Point / Drop Core',
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: _buildTextField(
+                            row.qty,
+                            'Qty',
+                            hint: '1',
+                            keyboardType: TextInputType.number,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 3,
+                          child: _buildTextField(
+                            row.unit,
+                            'Satuan',
+                            hint: 'Unit / Lot',
+                          ),
+                        ),
+                      ],
+                    ),
+                    _buildTextField(
+                      row.note,
+                      'Keterangan',
+                      hint: 'Contoh: Status dipinjamkan',
+                      bottomPadding: 0,
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // PENGESAHAN & TTD DIGITAL (2 KOLOM)
+        _buildSectionCard(
+          title: 'PENGESAHAN & TANDA TANGAN DIGITAL',
+          children: [
+            _buildTextField(
+              _companySignerController,
+              'Nama Perwakilan PT. Mitra Media Data (Opsional)',
+              hint: 'Kosongkan jika ingin ditulis tangan saat tanda tangan',
+            ),
+            const Text(
+              'Ketuk kotak di bawah untuk tanda tangan digital (TTD Pelanggan juga bisa diisi melalui HP Teknisi):',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppConstants.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _buildSignatureSlotCard(
+                    label: 'PT. Mitra Media Data',
+                    signatureBytes: _companySignatureBytes,
+                    onTap: () => _openSignaturePad(isCompany: true),
+                    onClear: () =>
+                        setState(() => _companySignatureBytes = null),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildSignatureSlotCard(
+                    label: 'Pelanggan',
+                    signatureBytes: _customerSignatureBytes,
+                    onTap: () => _openSignaturePad(isCompany: false),
+                    onClear: () =>
+                        setState(() => _customerSignatureBytes = null),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStatusBadge(String label, Color bg, Color fg) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: fg,
         ),
       ),
     );
@@ -561,6 +975,8 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
     required Uint8List? signatureBytes,
     required VoidCallback onTap,
     required VoidCallback onClear,
+    bool readOnly = false,
+    String emptyLabel = 'Ketuk untuk TTD',
   }) {
     final hasSignature = signatureBytes != null && signatureBytes.isNotEmpty;
     return Container(
@@ -592,7 +1008,7 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
                     ),
                   ),
                 ),
-                if (hasSignature)
+                if (hasSignature && !readOnly)
                   InkWell(
                     onTap: onClear,
                     borderRadius: BorderRadius.circular(6),
@@ -609,7 +1025,7 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
             ),
           ),
           InkWell(
-            onTap: onTap,
+            onTap: readOnly ? null : onTap,
             borderRadius: const BorderRadius.vertical(
               bottom: Radius.circular(10),
             ),
@@ -630,18 +1046,21 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
                         fit: BoxFit.contain,
                       ),
                     )
-                  : const Column(
+                  : Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(
-                          Icons.draw_outlined,
+                          readOnly
+                              ? Icons.hourglass_empty_rounded
+                              : Icons.draw_outlined,
                           size: 22,
                           color: AppConstants.textTertiary,
                         ),
-                        SizedBox(height: 4),
+                        const SizedBox(height: 4),
                         Text(
-                          'Ketuk untuk TTD',
-                          style: TextStyle(
+                          emptyLabel,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
                             fontSize: 11,
                             color: AppConstants.textSecondary,
                           ),
@@ -679,7 +1098,7 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
                   ),
                 ),
               ),
-              if (trailing != null) trailing,
+              ?trailing,
             ],
           ),
           const SizedBox(height: 12),
@@ -766,10 +1185,39 @@ class _EquipmentRowControllers {
   }
 }
 
-class _StabPdfPreviewScreen extends StatelessWidget {
+/// Layar Pratinjau, Cetak & Unduh PDF STAB (dapat diakses langsung dari Admin maupun Teknisi).
+class StabPdfPreviewScreen extends StatelessWidget {
   final StabFormData data;
 
-  const _StabPdfPreviewScreen({required this.data});
+  const StabPdfPreviewScreen({super.key, required this.data});
+
+  /// Helper 1-ketuk untuk membuka PDF STAB terbaru milik [customer] (memuat data tersimpan dari Firestore jika ada).
+  static Future<void> openForCustomer(
+    BuildContext context,
+    CustomerModel customer,
+  ) async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+    StabFormData? saved;
+    try {
+      saved = await StabStorageService.loadStabData(customer.id);
+    } finally {
+      if (context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+    }
+    if (!context.mounted) return;
+    final stabData = saved ?? StabFormData.fromCustomer(customer);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StabPdfPreviewScreen(data: stabData),
+      ),
+    );
+  }
 
   String get _fileName {
     final safeName = data.namaPelanggan
@@ -869,7 +1317,11 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
 
       for (final stroke in _strokes) {
         if (stroke.length == 1) {
-          canvas.drawCircle(stroke.first, 1.4, paint..style = PaintingStyle.fill);
+          canvas.drawCircle(
+            stroke.first,
+            1.4,
+            paint..style = PaintingStyle.fill,
+          );
           paint.style = PaintingStyle.stroke;
         } else if (stroke.length > 1) {
           final path = Path()..moveTo(stroke.first.dx, stroke.first.dy);
@@ -1020,7 +1472,11 @@ class _SignaturePainter extends CustomPainter {
 
     for (final stroke in strokes) {
       if (stroke.length == 1) {
-        canvas.drawCircle(stroke.first, 1.4, paint..style = PaintingStyle.fill);
+        canvas.drawCircle(
+          stroke.first,
+          1.4,
+          paint..style = PaintingStyle.fill,
+        );
         paint.style = PaintingStyle.stroke;
       } else if (stroke.length > 1) {
         final path = Path()..moveTo(stroke.first.dx, stroke.first.dy);

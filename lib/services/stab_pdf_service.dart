@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
@@ -17,6 +18,22 @@ class StabEquipmentItem {
     required this.unit,
     required this.note,
   });
+
+  Map<String, dynamic> toMap() => {
+        'name': name,
+        'qty': qty,
+        'unit': unit,
+        'note': note,
+      };
+
+  factory StabEquipmentItem.fromMap(Map<String, dynamic> map) {
+    return StabEquipmentItem(
+      name: (map['name'] ?? '').toString(),
+      qty: (map['qty'] ?? '').toString(),
+      unit: (map['unit'] ?? '').toString(),
+      note: (map['note'] ?? '').toString(),
+    );
+  }
 }
 
 /// Model data template STAB (tanpa perlu perubahan skema database)
@@ -48,6 +65,11 @@ class StabFormData {
   Uint8List? companySignatureBytes;
   Uint8List? customerSignatureBytes;
 
+  // METADATA SINKRONISASI
+  bool savedByAdmin;
+  String? updatedBy;
+  DateTime? updatedAt;
+
   StabFormData({
     required this.namaPelanggan,
     this.nik = '',
@@ -66,7 +88,95 @@ class StabFormData {
     this.namaPerusahaanTtd = '',
     this.companySignatureBytes,
     this.customerSignatureBytes,
+    this.savedByAdmin = false,
+    this.updatedBy,
+    this.updatedAt,
   });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'namaPelanggan': namaPelanggan,
+      'nik': nik,
+      'alamatPelanggan': alamatPelanggan,
+      'handphone': handphone,
+      'email': email,
+      'pic': pic,
+      'odc': odc,
+      'odp': odp,
+      'jenisLayanan': jenisLayanan,
+      'layananLainnya': layananLainnya,
+      'tanggalAktifasi': tanggalAktifasi,
+      'idPelanggan': idPelanggan,
+      'lokasiPenyambungan': lokasiPenyambungan,
+      'equipmentList': equipmentList.map((e) => e.toMap()).toList(),
+      'namaPerusahaanTtd': namaPerusahaanTtd,
+      'companySignatureBase64': companySignatureBytes != null &&
+              companySignatureBytes!.isNotEmpty
+          ? base64Encode(companySignatureBytes!)
+          : null,
+      'customerSignatureBase64': customerSignatureBytes != null &&
+              customerSignatureBytes!.isNotEmpty
+          ? base64Encode(customerSignatureBytes!)
+          : null,
+      'savedByAdmin': savedByAdmin,
+      'updatedBy': updatedBy,
+      'updatedAtIso': (updatedAt ?? DateTime.now()).toIso8601String(),
+    };
+  }
+
+  factory StabFormData.fromMap(Map<String, dynamic> map) {
+    Uint8List? decodeSig(dynamic raw) {
+      if (raw is String && raw.trim().isNotEmpty) {
+        try {
+          return base64Decode(raw.trim());
+        } catch (_) {
+          return null;
+        }
+      }
+      return null;
+    }
+
+    final rawEquip = map['equipmentList'];
+    final equipList = <StabEquipmentItem>[];
+    if (rawEquip is List) {
+      for (final item in rawEquip) {
+        if (item is Map) {
+          equipList.add(
+            StabEquipmentItem.fromMap(Map<String, dynamic>.from(item)),
+          );
+        }
+      }
+    }
+
+    DateTime? parsedDate;
+    final iso = map['updatedAtIso'];
+    if (iso is String && iso.isNotEmpty) {
+      parsedDate = DateTime.tryParse(iso);
+    }
+
+    return StabFormData(
+      namaPelanggan: (map['namaPelanggan'] ?? '').toString(),
+      nik: (map['nik'] ?? '').toString(),
+      alamatPelanggan: (map['alamatPelanggan'] ?? '').toString(),
+      handphone: (map['handphone'] ?? '').toString(),
+      email: (map['email'] ?? '').toString(),
+      pic: (map['pic'] ?? '').toString(),
+      odc: (map['odc'] ?? '').toString(),
+      odp: (map['odp'] ?? '').toString(),
+      jenisLayanan: (map['jenisLayanan'] ?? '').toString(),
+      layananLainnya: (map['layananLainnya'] ?? '').toString(),
+      tanggalAktifasi: (map['tanggalAktifasi'] ?? '').toString(),
+      idPelanggan: (map['idPelanggan'] ?? '').toString(),
+      lokasiPenyambungan: (map['lokasiPenyambungan'] ?? '').toString(),
+      equipmentList: equipList,
+      namaPerusahaanTtd: (map['namaPerusahaanTtd'] ?? '').toString(),
+      companySignatureBytes: decodeSig(map['companySignatureBase64']),
+      customerSignatureBytes: decodeSig(map['customerSignatureBase64']),
+      savedByAdmin: map['savedByAdmin'] == true,
+      updatedBy: map['updatedBy']?.toString(),
+      updatedAt: parsedDate,
+    );
+  }
 
   static const List<String> standardServices = [
     'Smart Home',
@@ -500,7 +610,15 @@ class StabPdfService {
     List<StabEquipmentItem> items,
     pw.MemoryImage? logoImage,
   ) {
-    final rows = List<StabEquipmentItem>.from(items);
+    final rows = items
+        .where(
+          (item) =>
+              item.name.trim().isNotEmpty ||
+              item.qty.trim().isNotEmpty ||
+              item.unit.trim().isNotEmpty ||
+              item.note.trim().isNotEmpty,
+        )
+        .toList();
     while (rows.length < 5) {
       rows.add(StabEquipmentItem(name: '', qty: '', unit: '', note: ''));
     }
@@ -545,7 +663,7 @@ class StabPdfService {
                     item.qty.trim().isNotEmpty ||
                     item.unit.trim().isNotEmpty ||
                     item.note.trim().isNotEmpty;
-                final noLabel = (i < 3 || hasContent) ? '${i + 1}' : '';
+                final noLabel = hasContent ? '${i + 1}' : '';
                 return pw.TableRow(
                   children: [
                     _tableDataCell(noLabel, align: pw.TextAlign.center),
