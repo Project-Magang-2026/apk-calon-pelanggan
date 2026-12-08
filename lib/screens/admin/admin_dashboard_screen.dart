@@ -8,6 +8,7 @@ import '../auth/login_screen.dart';
 import '../settings_screen.dart';
 import 'package_management_screen.dart';
 import 'poster_management_screen.dart';
+import 'stab_document_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -1891,6 +1892,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   tooltip: 'Hubungi via WhatsApp / Telepon',
                   color: AppConstants.statusSuccess,
                   onTap: () => _contactCustomer(customer),
+                ),
+                const SizedBox(width: 8),
+                _buildSmallIconAction(
+                  icon: Icons.description_outlined,
+                  tooltip: 'Buat / Cetak STAB (PDF)',
+                  color: AppConstants.brandNavy,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => StabDocumentScreen(customer: customer),
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
