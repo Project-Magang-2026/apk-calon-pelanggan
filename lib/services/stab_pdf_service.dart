@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../models/customer_model.dart';
+import 'app_branding_service.dart';
 
 /// Item baris pada tabel III. BERITA PEMASANGAN ALAT
 class StabEquipmentItem {
@@ -285,10 +285,13 @@ class StabPdfService {
       author: 'PT. Mitra Media Data',
     );
 
+    final branding = AppBrandingService();
     pw.MemoryImage? logoImage;
     try {
-      final bytes = await rootBundle.load('assets/images/logo_mimedia.png');
-      logoImage = pw.MemoryImage(bytes.buffer.asUint8List());
+      final bytes = await branding.getLogoBytesForPdf();
+      if (bytes != null && bytes.isNotEmpty) {
+        logoImage = pw.MemoryImage(bytes);
+      }
     } catch (_) {
       logoImage = null;
     }
@@ -448,6 +451,16 @@ class StabPdfService {
                 'www.mmd.co.id',
                 style: const pw.TextStyle(fontSize: 6.8, color: _textMuted),
               ),
+              if (AppBrandingService().officeAddress.isNotEmpty)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(top: 1.5),
+                  child: pw.Text(
+                    AppBrandingService().officeAddress,
+                    textAlign: pw.TextAlign.right,
+                    maxLines: 2,
+                    style: const pw.TextStyle(fontSize: 6.0, color: _textMuted),
+                  ),
+                ),
             ],
           ),
         ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/customer_model.dart';
+import '../../services/app_branding_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
@@ -163,11 +164,7 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
             titleSpacing: 16,
             title: Row(
               children: [
-                Image.asset(
-                  'assets/images/logo_mimedia.png',
-                  height: 30,
-                  fit: BoxFit.contain,
-                ),
+                const AppBrandLogo(height: 30),
                 const SizedBox(width: 12),
                 const Expanded(
                   child: Column(

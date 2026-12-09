@@ -1,10 +1,17 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
+import '../services/app_branding_service.dart';
 import '../services/customer_repository.dart';
 import '../utils/constants.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  /// Hanya `true` saat dibuka oleh role Admin agar pengaturan nama aplikasi,
+  /// logo, dan alamat kantor hanya bisa diubah oleh Admin.
+  final bool isAdmin;
+
+  const SettingsScreen({super.key, this.isAdmin = false});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -12,7 +19,16 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final CustomerRepository _repository = CustomerRepository();
+  final AppBrandingService _branding = AppBrandingService();
+  final ImagePicker _imagePicker = ImagePicker();
+
   late TextEditingController _urlController;
+  late TextEditingController _appNameController;
+  late TextEditingController _officeAddressController;
+
+  Uint8List? _pendingLogoBytes;
+  bool _pendingResetLogo = false;
+  bool _isSavingBranding = false;
 
   bool _isTesting = false;
   bool? _isConnected;
@@ -22,12 +38,104 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _urlController = TextEditingController(text: _repository.baseUrl);
+    _appNameController = TextEditingController(text: _branding.appName);
+    _officeAddressController =
+        TextEditingController(text: _branding.officeAddress);
   }
 
   @override
   void dispose() {
     _urlController.dispose();
+    _appNameController.dispose();
+    _officeAddressController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickLogoImage() async {
+    try {
+      final picked = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 90,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _pendingLogoBytes = bytes;
+        _pendingResetLogo = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memilih gambar logo: $e'),
+          backgroundColor: AppConstants.brandRed,
+        ),
+      );
+    }
+  }
+
+  Future<void> _saveBranding() async {
+    if (_isSavingBranding) return;
+    setState(() => _isSavingBranding = true);
+    try {
+      final synced = await _branding.saveBranding(
+        appName: _appNameController.text,
+        officeAddress: _officeAddressController.text,
+        newLogoBytes: _pendingLogoBytes,
+        resetLogoToDefault: _pendingResetLogo,
+      );
+      if (!mounted) return;
+      setState(() {
+        _pendingLogoBytes = null;
+        _pendingResetLogo = false;
+        _appNameController.text = _branding.appName;
+        _officeAddressController.text = _branding.officeAddress;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            synced
+                ? 'Identitas aplikasi disimpan & disinkronkan ke semua perangkat.'
+                : 'Identitas tersimpan lokal (gagal sinkron cloud, cek koneksi).',
+          ),
+          backgroundColor: synced
+              ? AppConstants.statusSuccess
+              : AppConstants.statusWarning,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSavingBranding = false);
+      }
+    }
+  }
+
+  Future<void> _resetBrandingToDefault() async {
+    if (_isSavingBranding) return;
+    setState(() => _isSavingBranding = true);
+    try {
+      await _branding.resetToDefault();
+      if (!mounted) return;
+      setState(() {
+        _pendingLogoBytes = null;
+        _pendingResetLogo = false;
+        _appNameController.text = _branding.appName;
+        _officeAddressController.text = _branding.officeAddress;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Identitas aplikasi dikembalikan ke default Mi-Media.'),
+          backgroundColor: AppConstants.brandNavy,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSavingBranding = false);
+      }
+    }
   }
 
   String _normalizeUrl(String raw) {
@@ -289,6 +397,204 @@ final response = await http
                 ),
                 const SizedBox(height: 22),
 
+                // Section Identitas & Branding Aplikasi (Khusus Role Admin)
+                if (widget.isAdmin) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(left: 4, bottom: 8),
+                    child: Text(
+                      'IDENTITAS & BRANDING APLIKASI (ADMIN)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.4,
+                        color: AppConstants.textSecondary,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    decoration: AppStyle.card(),
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Preview & Pilihan Logo
+                        Row(
+                          children: [
+                            Container(
+                              width: 76,
+                              height: 54,
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: AppConstants.surfaceSecondary,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: AppConstants.hairlineBorder,
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: _pendingResetLogo
+                                  ? Image.asset(
+                                      'assets/images/logo_mimedia.png',
+                                      fit: BoxFit.contain,
+                                    )
+                                  : _pendingLogoBytes != null
+                                      ? Image.memory(
+                                          _pendingLogoBytes!,
+                                          fit: BoxFit.contain,
+                                        )
+                                      : const AppBrandLogo(height: 40),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Logo Aplikasi & STAB',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppConstants.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          minimumSize: const Size(0, 34),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                          ),
+                                        ),
+                                        onPressed: _isSavingBranding
+                                            ? null
+                                            : _pickLogoImage,
+                                        icon: const Icon(
+                                          Icons.photo_library_outlined,
+                                          size: 16,
+                                        ),
+                                        label: const Text(
+                                          'Pilih Logo',
+                                          style: TextStyle(fontSize: 12),
+                                        ),
+                                      ),
+                                      if (_branding.hasCustomLogo ||
+                                          _pendingLogoBytes != null)
+                                        TextButton(
+                                          style: TextButton.styleFrom(
+                                            minimumSize: const Size(0, 34),
+                                            foregroundColor:
+                                                AppConstants.brandRed,
+                                          ),
+                                          onPressed: _isSavingBranding
+                                              ? null
+                                              : () {
+                                                  setState(() {
+                                                    _pendingLogoBytes = null;
+                                                    _pendingResetLogo = true;
+                                                  });
+                                                },
+                                          child: const Text(
+                                            'Reset Logo',
+                                            style: TextStyle(fontSize: 12),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Nama Aplikasi
+                        TextField(
+                          controller: _appNameController,
+                          decoration: const InputDecoration(
+                            labelText: 'Nama Aplikasi / Perusahaan',
+                            hintText: 'Contoh: Mi-Media Ops',
+                            prefixIcon: Icon(
+                              Icons.badge_outlined,
+                              size: 18,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        // Alamat Kantor
+                        TextField(
+                          controller: _officeAddressController,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                            labelText: 'Alamat Kantor',
+                            hintText: 'Masukkan alamat kantor perusahaan',
+                            prefixIcon: Icon(
+                              Icons.location_city_outlined,
+                              size: 18,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Tombol Reset & Simpan Identitas
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SizedBox(
+                                height: 44,
+                                child: OutlinedButton.icon(
+                                  onPressed: _isSavingBranding
+                                      ? null
+                                      : _resetBrandingToDefault,
+                                  icon: const Icon(
+                                    Icons.restart_alt_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Reset Default'),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: SizedBox(
+                                height: 44,
+                                child: ElevatedButton.icon(
+                                  onPressed: _isSavingBranding
+                                      ? null
+                                      : _saveBranding,
+                                  icon: _isSavingBranding
+                                      ? const SizedBox(
+                                          width: 15,
+                                          height: 15,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.save_outlined,
+                                          size: 18,
+                                        ),
+                                  label: Text(
+                                    _isSavingBranding
+                                        ? 'Menyimpan...'
+                                        : 'Simpan Identitas',
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                ],
+
                 // Section Informasi Aplikasi
                 const Padding(
                   padding: EdgeInsets.only(left: 4, bottom: 8),
@@ -302,19 +608,31 @@ final response = await http
                     ),
                   ),
                 ),
-                Container(
-                  decoration: AppStyle.card(),
-                  child: Column(
-                    children: [
-                      _buildInfoRow('Aplikasi', AppConstants.appName),
-                      const Divider(height: 1, indent: 16),
-                      _buildInfoRow('Perusahaan', AppConstants.companyName),
-                      const Divider(height: 1, indent: 16),
-                      _buildInfoRow('Versi Aplikasi', '1.0.0'),
-                      const Divider(height: 1, indent: 16),
-                      _buildInfoRow('Sinkronisasi', 'Auto-Refresh Aktif'),
-                    ],
-                  ),
+                ListenableBuilder(
+                  listenable: _branding,
+                  builder: (context, _) {
+                    return Container(
+                      decoration: AppStyle.card(),
+                      child: Column(
+                        children: [
+                          _buildInfoRow('Aplikasi', _branding.appName),
+                          const Divider(height: 1, indent: 16),
+                          if (_branding.officeAddress.isNotEmpty) ...[
+                            _buildInfoRow(
+                              'Alamat Kantor',
+                              _branding.officeAddress,
+                            ),
+                            const Divider(height: 1, indent: 16),
+                          ],
+                          _buildInfoRow('Perusahaan', AppConstants.companyName),
+                          const Divider(height: 1, indent: 16),
+                          _buildInfoRow('Versi Aplikasi', '1.0.0'),
+                          const Divider(height: 1, indent: 16),
+                          _buildInfoRow('Sinkronisasi', 'Auto-Refresh Aktif'),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
@@ -349,7 +667,7 @@ final response = await http
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
@@ -358,12 +676,16 @@ final response = await http
               color: AppConstants.textSecondary,
             ),
           ),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: AppConstants.textPrimary,
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textPrimary,
+              ),
             ),
           ),
         ],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/customer_model.dart';
+import '../../services/app_branding_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
@@ -1266,11 +1267,7 @@ final ok = await _repository
             titleSpacing: 16,
             title: Row(
               children: [
-                Image.asset(
-                  'assets/images/logo_mimedia.png',
-                  height: 30,
-                  fit: BoxFit.contain,
-                ),
+                const AppBrandLogo(height: 30),
                 const SizedBox(width: 12),
                 const Expanded(
                   child: Column(
@@ -1371,7 +1368,7 @@ final ok = await _repository
                 ],
               ),
               IconButton(
-                tooltip: 'Pengaturan Server',
+                tooltip: 'Pengaturan Aplikasi & Server',
                 icon: const Icon(
                   Icons.tune_rounded,
                   size: 20,
@@ -1380,7 +1377,9 @@ final ok = await _repository
                 onPressed: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                    MaterialPageRoute(
+                      builder: (_) => const SettingsScreen(isAdmin: true),
+                    ),
                   );
                 },
               ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../services/app_branding_service.dart';
 import '../../services/auth_service.dart';
 import '../../utils/constants.dart';
 import '../admin/admin_dashboard_screen.dart';
@@ -121,19 +122,20 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(width: 12),
                       ],
-                      Image.asset(
-                        'assets/images/logo_mimedia.png',
-                        height: 40,
-                        fit: BoxFit.contain,
-                      ),
+                      const AppBrandLogo(height: 40),
                       const SizedBox(width: 10),
-                      const Expanded(
-                        child: Text(
-                          'Operasional FTTH',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppConstants.textSecondary,
+                      Expanded(
+                        child: ListenableBuilder(
+                          listenable: AppBrandingService(),
+                          builder: (context, _) => Text(
+                            AppBrandingService().appName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppConstants.textSecondary,
+                            ),
                           ),
                         ),
                       ),
@@ -321,24 +323,48 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 20),
 
                   // Footer Minimalis
-                  const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.verified_user_outlined,
-                        size: 14,
-                        color: AppConstants.textTertiary,
-                      ),
-                      SizedBox(width: 6),
-                      Text(
-                        '© 2026 PT. Mitra Media Data • Internal Ops',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppConstants.textTertiary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
+                  ListenableBuilder(
+                    listenable: AppBrandingService(),
+                    builder: (context, _) {
+                      final branding = AppBrandingService();
+                      return Column(
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.verified_user_outlined,
+                                size: 14,
+                                color: AppConstants.textTertiary,
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  '© 2026 ${branding.appName}',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppConstants.textTertiary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (branding.officeAddress.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              branding.officeAddress,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                color: AppConstants.textTertiary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),

@@ -99,6 +99,7 @@ class DefaultFirebaseOptions {
 ================================================================================
 FILE: lib/main.dart
 ================================================================================
+import 'services/settings_service.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -110,6 +111,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await SettingsService().getApiBaseUrl();
 
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
@@ -430,13 +432,14 @@ CustomerModel({
   bool get isReadyForTechnician =>
       isPackageVerified && paymentStatus == PaymentStatus.sudahBayar;
 
-  bool get isAttenuationAcceptable {
+bool get isAttenuationAcceptable {
     if (opticalAttenuationDbm == null) return false;
-    return opticalAttenuationDbm! >= -25.0 && opticalAttenuationDbm! <= -14.0;
+    return opticalAttenuationDbm! >= -25.5 && opticalAttenuationDbm! <= -14.0;
   }
 
   CustomerModel copyWith({
     CustomerStatus? status,
+    String? selectedPackageId,
     String? selectedPackage,
     bool? isPackageVerified,
     PaymentStatus? paymentStatus,
@@ -456,12 +459,13 @@ CustomerModel({
     bool? needsRevision,
     DateTime? completedAt,
   }) {
-    return CustomerModel(
+return CustomerModel(
       id: id,
       registrationCode: registrationCode,
       fullName: fullName,
       phoneNumber: phoneNumber,
       address: address,
+      selectedPackageId: selectedPackageId ?? this.selectedPackageId,
       selectedPackage: selectedPackage ?? this.selectedPackage,
       latitude: latitude,
       longitude: longitude,
@@ -533,7 +537,10 @@ CustomerModel({
       fullName: map['fullName'] as String? ?? '',
       phoneNumber: map['phoneNumber'] as String? ?? '',
       address: map['address'] as String? ?? '',
-      selectedPackage: map['selectedPackage'] as String? ?? '30 Mbps Hemat Rumah',
+      selectedPackageId: map['selectedPackageId'] as String? ?? '',
+      selectedPackage: (map['selectedPackageName'] as String?) ??
+          (map['selectedPackage'] as String?) ??
+          '',
       latitude: (map['latitude'] as num?)?.toDouble() ?? 0.0,
       longitude: (map['longitude'] as num?)?.toDouble() ?? 0.0,
       createdAt: _parseDateTime(map['createdAt']) ?? DateTime.now(),
@@ -729,6 +736,8 @@ selectedPackage: getField<String>([
       'fullName': fullName,
       'phoneNumber': phoneNumber,
       'address': address,
+      'selectedPackageId': selectedPackageId,
+      'selectedPackageName': selectedPackage,
       'selectedPackage': selectedPackage,
       'latitude': latitude,
       'longitude': longitude,
@@ -1162,6 +1171,7 @@ import '../auth/login_screen.dart';
 import '../settings_screen.dart';
 import 'package_management_screen.dart';
 import 'poster_management_screen.dart';
+import 'stab_document_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -1271,10 +1281,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   void _showApprovalSheet(CustomerModel customer) {
     final activePackages =
         _repository.packages.where((p) => p.isActive).toList();
+String selectedPkgId = customer.selectedPackageId;
     String selectedPkgName = customer.selectedPackage;
     int selectedPkgPrice = customer.packagePrice;
     for (final p in activePackages) {
-      if (p.name == selectedPkgName) {
+      if (p.id == selectedPkgId || p.name == selectedPkgName) {
+        selectedPkgId = p.id;
+        selectedPkgName = p.name;
         selectedPkgPrice = p.price;
         break;
       }
@@ -1388,15 +1401,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           itemCount: activePackages.length,
                           separatorBuilder: (_, __) =>
                               const SizedBox(height: 8),
-                          itemBuilder: (_, index) {
+itemBuilder: (_, index) {
                             final pkg = activePackages[index];
-                            final isSelected = selectedPkgName == pkg.name;
+                            final isSelected = selectedPkgId == pkg.id ||
+                                selectedPkgName == pkg.name;
                             return InkWell(
                               borderRadius:
                                   BorderRadius.circular(AppStyle.radiusControl),
                               onTap: isSaving
                                   ? null
                                   : () => setSheetState(() {
+                                        selectedPkgId = pkg.id;
                                         selectedPkgName = pkg.name;
                                         selectedPkgPrice = pkg.price;
                                       }),
@@ -1503,16 +1518,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   ? null
                                   : () async {
                                       setSheetState(() => isSaving = true);
-                                      final ok = await _repository
+final ok = await _repository
                                           .verifyPackageAndPayment(
                                         customerId: customer.id,
                                         isPackageVerified: true,
                                         paymentStatus: customer.paymentStatus,
-                                        updatedPackageId: activePackages
-                                            .where((p) =>
-                                                p.name == selectedPkgName)
-                                            .map((p) => p.id)
-                                            .firstOrNull,
+                                        updatedPackageId:
+                                            selectedPkgId.isNotEmpty
+                                                ? selectedPkgId
+                                                : null,
                                       );
                                       if (!ctx.mounted) return;
                                       Navigator.pop(ctx);
@@ -3047,6 +3061,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   onTap: () => _contactCustomer(customer),
                 ),
                 const SizedBox(width: 8),
+                _buildSmallIconAction(
+                  icon: Icons.description_outlined,
+                  tooltip: 'Isi / Edit STAB',
+                  color: AppConstants.brandNavy,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => StabDocumentScreen(customer: customer),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _buildSmallIconAction(
+                  icon: Icons.picture_as_pdf_outlined,
+                  tooltip: 'Akses PDF STAB',
+                  color: AppConstants.brandRed,
+                  onTap: () => StabPdfPreviewScreen.openForCustomer(
+                    context,
+                    customer,
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: SizedBox(
                     height: 38,
@@ -3348,7 +3384,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
             existing.speedMbps % 1000 == 0)
         ? 'Gbps'
         : 'Mbps';
-    bool isPromo = existing?.isPromo ?? false;
+    bool isPopular = existing?.isPopular ?? false;
     bool isActive = existing?.isActive ?? true;
     bool isSubmitting = false;
 
@@ -3615,7 +3651,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                     }),
                     const SizedBox(height: 10),
 
-                    // Switch Status Promo (On/Off)
+                    // Switch Status Populer (On/Off)
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -3629,7 +3665,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Tandai sebagai Paket Promo',
+                                  'Tandai sebagai Paket Populer',
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
@@ -3637,7 +3673,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                                   ),
                                 ),
                                 Text(
-                                  'Aktifkan untuk menandai paket promo di website',
+                                  'Aktifkan untuk menandai paket populer di website',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: AppConstants.textSecondary,
@@ -3647,10 +3683,10 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                             ),
                           ),
                           Switch.adaptive(
-                            value: isPromo,
-                            activeTrackColor: AppConstants.brandRed,
+                            value: isPopular,
+                            activeTrackColor: AppConstants.brandNavy,
                             onChanged: (val) =>
-                                setSheetState(() => isPromo = val),
+                                setSheetState(() => isPopular = val),
                           ),
                         ],
                       ),
@@ -3754,7 +3790,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                                     description: descCtrl.text.trim(),
                                     features: features,
                                     isActive: isActive,
-                                    isPromo: isPromo,
+                                    isPopular: isPopular,
                                   );
                                 } else {
                                   ok = await _repository.addPackage(
@@ -3764,7 +3800,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                                     description: descCtrl.text.trim(),
                                     features: features,
                                     isActive: isActive,
-                                    isPromo: isPromo,
+                                    isPopular: isPopular,
                                   );
                                 }
 
@@ -3805,7 +3841,15 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      nameCtrl.dispose();
+      speedCtrl.dispose();
+      priceCtrl.dispose();
+      descCtrl.dispose();
+      for (final ctrl in featureCtrls) {
+        ctrl.dispose();
+      }
+    });
   }
 
   void _confirmDeletePackage(PackageModel pkg) {
@@ -4018,29 +4062,57 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                                     ],
                                   ),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: pkg.isActive
-                                        ? AppConstants.statusSuccessBg
-                                        : AppConstants.statusWaitingBg,
-                                    borderRadius: BorderRadius.circular(
-                                      AppStyle.radiusPill,
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (pkg.isPopular) ...[
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppConstants.brandNavySoft,
+                                          borderRadius: BorderRadius.circular(
+                                            AppStyle.radiusPill,
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'Populer',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppConstants.brandNavy,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: pkg.isActive
+                                            ? AppConstants.statusSuccessBg
+                                            : AppConstants.statusWaitingBg,
+                                        borderRadius: BorderRadius.circular(
+                                          AppStyle.radiusPill,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        pkg.isActive ? 'Aktif' : 'Nonaktif',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: pkg.isActive
+                                              ? AppConstants.statusSuccess
+                                              : AppConstants.textSecondary,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                  child: Text(
-                                    pkg.isActive ? 'Aktif' : 'Nonaktif',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: pkg.isActive
-                                          ? AppConstants.statusSuccess
-                                          : AppConstants.textSecondary,
-                                    ),
-                                  ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -4952,8 +5024,10 @@ Widget _buildPhotoPreview(String? photoPath) {
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+children: [
                       _infoRow('Tim Teknisi', c.assignedTechnician ?? '-'),
+                      const SizedBox(height: 6),
+                      _infoRow('ODP / Port', c.odpPortUsed ?? '-'),
                       const SizedBox(height: 6),
                       _infoRow('SN Modem / ONT', c.modemSerialNumber ?? '-'),
                       const SizedBox(height: 6),
@@ -4962,7 +5036,9 @@ Widget _buildPhotoPreview(String? photoPath) {
                         c.opticalAttenuationDbm != null
                             ? '${c.opticalAttenuationDbm} dBm'
                             : '-',
-                        valueColor: const Color(0xFF15803D),
+                        valueColor: c.isAttenuationAcceptable
+                            ? const Color(0xFF15803D)
+                            : const Color(0xFFDC2626),
                       ),
                     ],
                   ),
@@ -5350,9 +5426,9 @@ final List<PackageModel> _availablePackages = [];
                     ),
                     child: Column(
                       children: [
-                        if (_packagePrices.isNotEmpty)
-                         DropdownButtonFormField<String>(
-  key: ValueKey(_selectedPackageId),
+if (_availablePackages.isNotEmpty)
+                          DropdownButtonFormField<String>(
+                            key: ValueKey(_selectedPackageId),
   isExpanded: true,
   value: _selectedPackageId.isNotEmpty ? _selectedPackageId : null,
   decoration: const InputDecoration(
@@ -5388,11 +5464,19 @@ final List<PackageModel> _availablePackages = [];
     });
   },
 )
-                        else
+                        else if (_isLoadingPackages)
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 8),
                             child: Text(
                               'Memuat daftar paket dari website...',
+                              style: TextStyle(fontSize: 12, color: Colors.grey),
+                            ),
+                          )
+                        else
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              'Daftar paket aktif tidak tersedia.',
                               style: TextStyle(fontSize: 12, color: Colors.grey),
                             ),
                           ),
@@ -5848,16 +5932,16 @@ final List<PackageModel> _availablePackages = [];
                                   );
                                   return;
                                 }
+if (_selectedPackageId.isEmpty) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Pilih paket terlebih dahulu.'),
+                                      backgroundColor: Colors.orange,
+                                    ),
+                                  );
+                                  return;
+                                }
                                 setState(() => _isSubmitting = true);
-                               if (_selectedPackageId.isEmpty) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(
-      content: Text('Pilih paket terlebih dahulu.'),
-      backgroundColor: Colors.orange,
-    ),
-  );
-  return;
-}
 
 final ok = await CustomerRepository()
     .verifyPackageAndPayment(
@@ -6045,6 +6129,1510 @@ final ok = await CustomerRepository()
       ],
     );
   }
+}
+
+
+================================================================================
+FILE: lib/screens/admin/stab_document_screen.dart
+================================================================================
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+import 'package:pdf/pdf.dart';
+import 'package:printing/printing.dart';
+import '../../models/customer_model.dart';
+import '../../services/stab_pdf_service.dart';
+import '../../services/stab_storage_service.dart';
+import '../../utils/constants.dart';
+
+class StabDocumentScreen extends StatefulWidget {
+  final CustomerModel customer;
+
+  /// Jika `true`, layar dibuka dari menu Teknisi:
+  /// menampilkan data STAB yang sudah diisi Admin + area TTD digital Pelanggan
+  /// + akses pratinjau/cetak/unduh PDF.
+  final bool isTechnicianMode;
+
+  const StabDocumentScreen({
+    super.key,
+    required this.customer,
+    this.isTechnicianMode = false,
+  });
+
+  @override
+  State<StabDocumentScreen> createState() => _StabDocumentScreenState();
+}
+
+class _StabDocumentScreenState extends State<StabDocumentScreen> {
+  // I. DATA PELANGGAN
+  late final TextEditingController _namaController;
+  late final TextEditingController _nikController;
+  late final TextEditingController _alamatController;
+  late final TextEditingController _hpController;
+  late final TextEditingController _emailController;
+  late final TextEditingController _picController;
+  late final TextEditingController _odcController;
+  late final TextEditingController _odpController;
+
+  // II. LAYANAN
+  late String _selectedService;
+  late final TextEditingController _otherServiceController;
+  late final TextEditingController _tanggalAktifasiController;
+  late final TextEditingController _idPelangganController;
+  late final TextEditingController _lokasiController;
+
+  // III. BERITA PEMASANGAN ALAT
+  final List<_EquipmentRowControllers> _equipmentRows = [];
+
+  // PENGESAHAN
+  late final TextEditingController _companySignerController;
+  Uint8List? _companySignatureBytes;
+  Uint8List? _customerSignatureBytes;
+
+  bool _isLoadingSaved = true;
+  bool _isSaving = false;
+  bool _savedByAdmin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = StabFormData.fromCustomer(widget.customer);
+
+    _namaController = TextEditingController();
+    _nikController = TextEditingController();
+    _alamatController = TextEditingController();
+    _hpController = TextEditingController();
+    _emailController = TextEditingController();
+    _picController = TextEditingController();
+    _odcController = TextEditingController();
+    _odpController = TextEditingController();
+    _otherServiceController = TextEditingController();
+    _tanggalAktifasiController = TextEditingController();
+    _idPelangganController = TextEditingController();
+    _lokasiController = TextEditingController();
+    _companySignerController = TextEditingController();
+    _selectedService = '';
+
+    _applyFormData(initial);
+    _loadSavedStab();
+  }
+
+  void _applyFormData(StabFormData data) {
+    _namaController.text = data.namaPelanggan;
+    _nikController.text = data.nik;
+    _alamatController.text = data.alamatPelanggan;
+    _hpController.text = data.handphone;
+    _emailController.text = data.email;
+    _picController.text = data.pic;
+    _odcController.text = data.odc;
+    _odpController.text = data.odp;
+
+    _selectedService = data.jenisLayanan;
+    _otherServiceController.text = data.layananLainnya;
+    _tanggalAktifasiController.text = data.tanggalAktifasi;
+    _idPelangganController.text = data.idPelanggan;
+    _lokasiController.text = data.lokasiPenyambungan;
+
+    for (final row in _equipmentRows) {
+      row.dispose();
+    }
+    _equipmentRows.clear();
+
+    for (final item in data.equipmentList) {
+      if (item.name.isNotEmpty ||
+          item.qty.isNotEmpty ||
+          item.unit.isNotEmpty ||
+          item.note.isNotEmpty) {
+        _equipmentRows.add(_EquipmentRowControllers.fromItem(item));
+      }
+    }
+    if (_equipmentRows.isEmpty) {
+      _equipmentRows.add(_EquipmentRowControllers());
+    }
+
+    _companySignerController.text = data.namaPerusahaanTtd;
+    _companySignatureBytes = data.companySignatureBytes;
+    _customerSignatureBytes = data.customerSignatureBytes;
+    _savedByAdmin = data.savedByAdmin;
+  }
+
+  Future<void> _loadSavedStab() async {
+    try {
+      final saved = await StabStorageService.loadStabData(widget.customer.id);
+      if (saved != null && mounted) {
+        setState(() {
+          _applyFormData(saved);
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingSaved = false);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _namaController.dispose();
+    _nikController.dispose();
+    _alamatController.dispose();
+    _hpController.dispose();
+    _emailController.dispose();
+    _picController.dispose();
+    _odcController.dispose();
+    _odpController.dispose();
+    _otherServiceController.dispose();
+    _tanggalAktifasiController.dispose();
+    _idPelangganController.dispose();
+    _lokasiController.dispose();
+    _companySignerController.dispose();
+    for (final row in _equipmentRows) {
+      row.dispose();
+    }
+    super.dispose();
+  }
+
+  StabFormData _collectFormData() {
+    return StabFormData(
+      namaPelanggan: _namaController.text.trim(),
+      nik: _nikController.text.trim(),
+      alamatPelanggan: _alamatController.text.trim(),
+      handphone: _hpController.text.trim(),
+      email: _emailController.text.trim(),
+      pic: _picController.text.trim(),
+      odc: _odcController.text.trim(),
+      odp: _odpController.text.trim(),
+      jenisLayanan: _selectedService,
+      layananLainnya: _otherServiceController.text.trim(),
+      tanggalAktifasi: _tanggalAktifasiController.text.trim(),
+      idPelanggan: _idPelangganController.text.trim(),
+      lokasiPenyambungan: _lokasiController.text.trim(),
+      equipmentList: _equipmentRows
+          .map(
+            (r) => StabEquipmentItem(
+              name: r.name.text.trim(),
+              qty: r.qty.text.trim(),
+              unit: r.unit.text.trim(),
+              note: r.note.text.trim(),
+            ),
+          )
+          .toList(),
+      namaPerusahaanTtd: _companySignerController.text.trim(),
+      companySignatureBytes: _companySignatureBytes,
+      customerSignatureBytes: _customerSignatureBytes,
+      savedByAdmin: widget.isTechnicianMode ? _savedByAdmin : true,
+    );
+  }
+
+  Future<bool> _saveToCloud({bool showFeedback = true}) async {
+    if (_isSaving) return false;
+    setState(() => _isSaving = true);
+    try {
+      final data = _collectFormData();
+      final synced = await StabStorageService.saveStabData(
+        customerId: widget.customer.id,
+        data: data,
+        updatedBy: widget.isTechnicianMode ? 'teknisi' : 'admin',
+      );
+      if (mounted) {
+        if (!widget.isTechnicianMode) {
+          setState(() => _savedByAdmin = true);
+        }
+        if (showFeedback) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                synced
+                    ? (widget.isTechnicianMode
+                          ? 'Tanda tangan pelanggan tersimpan & tersinkron ke Admin.'
+                          : 'STAB tersimpan & siap diakses dari HP Teknisi.')
+                    : 'Tersimpan lokal (gagal sinkron ke cloud, periksa koneksi internet).',
+              ),
+              backgroundColor: synced
+                  ? AppConstants.statusSuccess
+                  : AppConstants.statusWarning,
+            ),
+          );
+        }
+      }
+      return synced;
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
+  }
+
+  Future<void> _openSignaturePad({required bool isCompany}) async {
+    final result = await showDialog<Uint8List>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _SignaturePadDialog(
+        title: isCompany
+            ? 'TTD Digital PT. Mitra Media Data'
+            : 'TTD Digital Pelanggan',
+      ),
+    );
+    if (result != null && mounted) {
+      setState(() {
+        if (isCompany) {
+          _companySignatureBytes = result;
+        } else {
+          _customerSignatureBytes = result;
+        }
+      });
+    }
+  }
+
+  Future<void> _pickActivationDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: widget.customer.completedAt ?? now,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked != null) {
+      const months = [
+        'Januari',
+        'Februari',
+        'Maret',
+        'April',
+        'Mei',
+        'Juni',
+        'Juli',
+        'Agustus',
+        'September',
+        'Oktober',
+        'November',
+        'Desember',
+      ];
+      setState(() {
+        _tanggalAktifasiController.text =
+            '${picked.day} ${months[picked.month - 1]} ${picked.year}';
+      });
+    }
+  }
+
+  Future<void> _openPdfPreview({bool saveFirst = false}) async {
+    if (saveFirst) {
+      await _saveToCloud(showFeedback: false);
+    }
+    if (!mounted) return;
+    final data = _collectFormData();
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => StabPdfPreviewScreen(data: data)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasCustomerSig =
+        _customerSignatureBytes != null && _customerSignatureBytes!.isNotEmpty;
+
+    return Scaffold(
+      backgroundColor: AppConstants.surfaceSecondary,
+      appBar: AppBar(
+        title: Text(
+          widget.isTechnicianMode ? 'STAB & TTD Pelanggan' : 'Buat Surat STAB',
+        ),
+        backgroundColor: AppConstants.surfacePrimary,
+        foregroundColor: AppConstants.textPrimary,
+        elevation: 0,
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: _isLoadingSaved
+                ? null
+                : () => _openPdfPreview(saveFirst: !widget.isTechnicianMode),
+            icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+            label: const Text('Akses PDF'),
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: _isLoadingSaved
+          ? const Center(child: CircularProgressIndicator())
+          : widget.isTechnicianMode
+          ? _buildTechnicianBody(hasCustomerSig)
+          : _buildAdminBody(hasCustomerSig),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: const BoxDecoration(
+            color: AppConstants.surfacePrimary,
+            border: Border(top: BorderSide(color: AppConstants.hairlineBorder)),
+          ),
+          child: widget.isTechnicianMode
+              ? Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: OutlinedButton.icon(
+                          onPressed: _isSaving
+                              ? null
+                              : () => _openPdfPreview(saveFirst: false),
+                          icon: const Icon(
+                            Icons.picture_as_pdf_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Lihat PDF'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: SizedBox(
+                        height: 46,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppConstants.brandNavy,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppStyle.radiusControl,
+                              ),
+                            ),
+                          ),
+                          onPressed: _isSaving
+                              ? null
+                              : () => _saveToCloud(showFeedback: true),
+                          icon: _isSaving
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.save_outlined, size: 18),
+                          label: Text(
+                            _isSaving ? 'Menyimpan...' : 'Simpan TTD Pelanggan',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: OutlinedButton.icon(
+                          onPressed: _isSaving
+                              ? null
+                              : () => _saveToCloud(showFeedback: true),
+                          icon: const Icon(
+                            Icons.cloud_upload_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Simpan ke Teknisi'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppConstants.brandNavy,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppStyle.radiusControl,
+                              ),
+                            ),
+                          ),
+                          onPressed: _isSaving
+                              ? null
+                              : () => _openPdfPreview(saveFirst: true),
+                          icon: const Icon(Icons.print_outlined, size: 18),
+                          label: const Text(
+                            'Simpan & PDF',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTechnicianBody(bool hasCustomerSig) {
+    final data = _collectFormData();
+    final activeService = data.jenisLayanan.isNotEmpty
+        ? data.jenisLayanan
+        : (data.layananLainnya.isNotEmpty ? data.layananLainnya : '-');
+    final filledEquip = data.equipmentList
+        .where((e) => e.name.trim().isNotEmpty)
+        .toList();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+      children: [
+        // Status banner untuk Teknisi
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: _savedByAdmin
+                ? AppConstants.statusSuccessBg
+                : AppConstants.statusWarningBg,
+            borderRadius: BorderRadius.circular(AppStyle.radiusCard),
+            border: Border.all(
+              color:
+                  (_savedByAdmin
+                          ? AppConstants.statusSuccess
+                          : AppConstants.statusWarning)
+                      .withValues(alpha: 0.35),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                _savedByAdmin
+                    ? Icons.verified_outlined
+                    : Icons.info_outline_rounded,
+                size: 18,
+                color: _savedByAdmin
+                    ? AppConstants.statusSuccess
+                    : AppConstants.statusWarning,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _savedByAdmin
+                      ? 'Data STAB sudah diisi oleh Admin. Pelanggan dapat meninjau ringkasan atau PDF, lalu tanda tangan digital langsung di bawah.'
+                      : 'Admin belum menyimpan STAB khusus. Data otomatis diambil dari pendaftaran; pelanggan tetap bisa tanda tangan digital di sini.',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    height: 1.4,
+                    color: AppConstants.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Ringkasan STAB dari Admin
+        _buildSectionCard(
+          title: 'RINGKASAN DATA STAB',
+          trailing: TextButton.icon(
+            onPressed: () => _openPdfPreview(saveFirst: false),
+            icon: const Icon(Icons.visibility_outlined, size: 16),
+            label: const Text('Buka PDF'),
+          ),
+          children: [
+            _buildSummaryRow('Nama Pelanggan', data.namaPelanggan),
+            if (data.nik.isNotEmpty) _buildSummaryRow('NIK', data.nik),
+            _buildSummaryRow('Alamat', data.alamatPelanggan),
+            _buildSummaryRow('Handphone', data.handphone),
+            if (data.email.isNotEmpty) _buildSummaryRow('Email', data.email),
+            if (data.pic.isNotEmpty) _buildSummaryRow('PIC', data.pic),
+            if (data.odc.isNotEmpty) _buildSummaryRow('ODC', data.odc),
+            if (data.odp.isNotEmpty) _buildSummaryRow('ODP', data.odp),
+            const Divider(height: 18),
+            _buildSummaryRow('Jenis Layanan', activeService),
+            _buildSummaryRow('Tanggal Aktifasi', data.tanggalAktifasi),
+            _buildSummaryRow('ID Pelanggan', data.idPelanggan),
+            if (filledEquip.isNotEmpty) ...[
+              const Divider(height: 18),
+              const Text(
+                'Alat Terpasang:',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppConstants.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              ...filledEquip.map(
+                (e) => Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Text(
+                    '• ${e.name} (${e.qty} ${e.unit}) — ${e.note}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppConstants.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // TTD Digital (2 Kolom) — Pelanggan bisa TTD langsung di HP Teknisi
+        _buildSectionCard(
+          title: 'TANDA TANGAN DIGITAL PELANGGAN',
+          children: [
+            Text(
+              hasCustomerSig
+                  ? 'Tanda tangan pelanggan sudah terisi. Ketuk kotak Pelanggan jika ingin mengulang, lalu tekan "Simpan TTD Pelanggan".'
+                  : 'Minta pelanggan mengetuk kotak "Pelanggan" di bawah untuk membubuhkan tanda tangan digital.',
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.4,
+                color: AppConstants.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _buildSignatureSlotCard(
+                    label: 'PT. Mitra Media Data',
+                    signatureBytes: _companySignatureBytes,
+                    readOnly: true,
+                    emptyLabel: 'Menunggu TTD Admin',
+                    onTap: () {},
+                    onClear: () {},
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildSignatureSlotCard(
+                    label: 'Pelanggan',
+                    signatureBytes: _customerSignatureBytes,
+                    emptyLabel: 'Ketuk untuk TTD',
+                    onTap: () => _openSignaturePad(isCompany: false),
+                    onClear: () =>
+                        setState(() => _customerSignatureBytes = null),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSummaryRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 116,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppConstants.textSecondary,
+              ),
+            ),
+          ),
+          const Text(': ', style: TextStyle(fontSize: 12.5)),
+          Expanded(
+            child: Text(
+              value.trim().isEmpty ? '-' : value.trim(),
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdminBody(bool hasCustomerSig) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+      children: [
+        // Info banner + status sinkronisasi
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppConstants.brandNavySoft,
+            borderRadius: BorderRadius.circular(AppStyle.radiusCard),
+            border: Border.all(
+              color: AppConstants.brandNavy.withValues(alpha: 0.2),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 18,
+                    color: AppConstants.brandNavy,
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Isi kolom STAB lalu tekan "Simpan ke Teknisi" agar teknisi bisa membuka STAB ini dan meminta TTD digital pelanggan di lokasi.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.4,
+                        color: AppConstants.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_savedByAdmin || hasCustomerSig) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (_savedByAdmin)
+                      _buildStatusBadge(
+                        'Tersimpan untuk Teknisi',
+                        AppConstants.brandNavy,
+                        Colors.white,
+                      ),
+                    if (hasCustomerSig)
+                      _buildStatusBadge(
+                        'Sudah TTD Pelanggan',
+                        AppConstants.statusSuccess,
+                        Colors.white,
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // I. DATA PELANGGAN
+        _buildSectionCard(
+          title: 'I. DATA PELANGGAN',
+          children: [
+            _buildTextField(_namaController, 'Nama Pelanggan'),
+            _buildTextField(
+              _nikController,
+              'NIK',
+              hint: 'Kosongkan jika belum ada',
+              keyboardType: TextInputType.number,
+            ),
+            _buildTextField(_alamatController, 'Alamat Pelanggan', maxLines: 2),
+            _buildTextField(
+              _hpController,
+              'Handphone',
+              keyboardType: TextInputType.phone,
+            ),
+            _buildTextField(
+              _emailController,
+              'Email',
+              hint: 'Kosongkan jika belum ada',
+              keyboardType: TextInputType.emailAddress,
+            ),
+            _buildTextField(
+              _picController,
+              'PIC',
+              hint: 'Nama PIC / Teknisi (opsional)',
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: _buildTextField(
+                    _odcController,
+                    'ODC',
+                    hint: 'Opsional',
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildTextField(
+                    _odpController,
+                    'ODP',
+                    hint: 'Kode ODP / Port',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // II. LAYANAN
+        _buildSectionCard(
+          title: 'II. LAYANAN',
+          children: [
+            const Text(
+              'Jenis Layanan (Checkbox Template)',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: StabFormData.standardServices.map((svc) {
+                final selected = _selectedService == svc;
+                return FilterChip(
+                  label: Text(svc),
+                  selected: selected,
+                  selectedColor: AppConstants.brandNavySoft,
+                  checkmarkColor: AppConstants.brandNavy,
+                  labelStyle: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected
+                        ? AppConstants.brandNavy
+                        : AppConstants.textPrimary,
+                  ),
+                  onSelected: (val) {
+                    setState(() {
+                      _selectedService = val ? svc : '';
+                    });
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+            _buildTextField(
+              _otherServiceController,
+              'Paket / Layanan Lainnya (Opsional)',
+              hint:
+                  'Otomatis terisi jika paket tidak termasuk 4 pilihan di atas',
+            ),
+            _buildTextField(
+              _tanggalAktifasiController,
+              'Tanggal Aktifasi',
+              suffixIcon: IconButton(
+                tooltip: 'Pilih Tanggal',
+                icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                onPressed: _pickActivationDate,
+              ),
+            ),
+            _buildTextField(
+              _idPelangganController,
+              'ID Pelanggan',
+              hint: 'Nomor registrasi / ID pelanggan',
+            ),
+            _buildTextField(
+              _lokasiController,
+              'Lokasi Penyambungan',
+              maxLines: 2,
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // III. BERITA PEMASANGAN ALAT
+        _buildSectionCard(
+          title: 'III. BERITA PEMASANGAN ALAT',
+          trailing: TextButton.icon(
+            onPressed: _equipmentRows.length >= 6
+                ? null
+                : () {
+                    setState(() {
+                      _equipmentRows.add(_EquipmentRowControllers());
+                    });
+                  },
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Tambah Baris'),
+          ),
+          children: [
+            ...List.generate(_equipmentRows.length, (index) {
+              final row = _equipmentRows[index];
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppConstants.surfaceSecondary,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppConstants.hairlineBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Alat #${index + 1}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppConstants.brandNavy,
+                          ),
+                        ),
+                        const Spacer(),
+                        if (_equipmentRows.length > 1)
+                          InkWell(
+                            onTap: () {
+                              setState(() {
+                                final removed = _equipmentRows.removeAt(index);
+                                removed.dispose();
+                              });
+                            },
+                            child: const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                                color: AppConstants.brandRed,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    _buildTextField(
+                      row.name,
+                      'Nama Barang / Alat',
+                      hint: 'Contoh: Access Point / Drop Core',
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: _buildTextField(
+                            row.qty,
+                            'Qty',
+                            hint: '1',
+                            keyboardType: TextInputType.number,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 3,
+                          child: _buildTextField(
+                            row.unit,
+                            'Satuan',
+                            hint: 'Unit / Lot',
+                          ),
+                        ),
+                      ],
+                    ),
+                    _buildTextField(
+                      row.note,
+                      'Keterangan',
+                      hint: 'Contoh: Status dipinjamkan',
+                      bottomPadding: 0,
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // PENGESAHAN & TTD DIGITAL (2 KOLOM)
+        _buildSectionCard(
+          title: 'PENGESAHAN & TANDA TANGAN DIGITAL',
+          children: [
+            _buildTextField(
+              _companySignerController,
+              'Nama Perwakilan PT. Mitra Media Data (Opsional)',
+              hint: 'Kosongkan jika ingin ditulis tangan saat tanda tangan',
+            ),
+            const Text(
+              'Ketuk kotak di bawah untuk tanda tangan digital (TTD Pelanggan juga bisa diisi melalui HP Teknisi):',
+              style: TextStyle(fontSize: 12, color: AppConstants.textSecondary),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _buildSignatureSlotCard(
+                    label: 'PT. Mitra Media Data',
+                    signatureBytes: _companySignatureBytes,
+                    readOnly: _companySignatureBytes != null &&
+                        _companySignatureBytes!.isNotEmpty,
+                    onTap: () => _openSignaturePad(isCompany: true),
+                    onClear: () {},
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildSignatureSlotCard(
+                    label: 'Pelanggan',
+                    signatureBytes: _customerSignatureBytes,
+                    onTap: () => _openSignaturePad(isCompany: false),
+                    onClear: () =>
+                        setState(() => _customerSignatureBytes = null),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStatusBadge(String label, Color bg, Color fg) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg),
+      ),
+    );
+  }
+
+  Widget _buildSignatureSlotCard({
+    required String label,
+    required Uint8List? signatureBytes,
+    required VoidCallback onTap,
+    required VoidCallback onClear,
+    bool readOnly = false,
+    String emptyLabel = 'Ketuk untuk TTD',
+  }) {
+    final hasSignature = signatureBytes != null && signatureBytes.isNotEmpty;
+    return Container(
+      decoration: BoxDecoration(
+        color: AppConstants.surfaceSecondary,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: hasSignature
+              ? AppConstants.brandNavy.withValues(alpha: 0.45)
+              : AppConstants.hairlineBorder,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 6, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppConstants.textPrimary,
+                    ),
+                  ),
+                ),
+                if (hasSignature && !readOnly)
+                  InkWell(
+                    onTap: onClear,
+                    borderRadius: BorderRadius.circular(6),
+                    child: const Padding(
+                      padding: EdgeInsets.all(2),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 16,
+                        color: AppConstants.brandRed,
+                      ),
+                    ),
+                  )
+                else if (hasSignature && readOnly)
+                  const Tooltip(
+                    message: 'TTD sudah dikunci',
+                    child: Padding(
+                      padding: EdgeInsets.all(2),
+                      child: Icon(
+                        Icons.lock_outline_rounded,
+                        size: 15,
+                        color: AppConstants.statusSuccess,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          InkWell(
+            onTap: readOnly ? null : onTap,
+            borderRadius: const BorderRadius.vertical(
+              bottom: Radius.circular(10),
+            ),
+            child: Container(
+              height: 92,
+              margin: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppConstants.hairlineBorder),
+              ),
+              alignment: Alignment.center,
+              child: hasSignature
+                  ? Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Image.memory(signatureBytes, fit: BoxFit.contain),
+                    )
+                  : Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          readOnly
+                              ? Icons.hourglass_empty_rounded
+                              : Icons.draw_outlined,
+                          size: 22,
+                          color: AppConstants.textTertiary,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          emptyLabel,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppConstants.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionCard({
+    required String title,
+    required List<Widget> children,
+    Widget? trailing,
+  }) {
+    return Container(
+      decoration: AppStyle.card(),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
+                    color: AppConstants.brandNavy,
+                  ),
+                ),
+              ),
+              ?trailing,
+            ],
+          ),
+          const SizedBox(height: 12),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTextField(
+    TextEditingController controller,
+    String label, {
+    String? hint,
+    int maxLines = 1,
+    TextInputType? keyboardType,
+    Widget? suffixIcon,
+    double bottomPadding = 12,
+  }) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomPadding),
+      child: TextField(
+        controller: controller,
+        maxLines: maxLines,
+        keyboardType: keyboardType,
+        style: const TextStyle(fontSize: 13.5, color: AppConstants.textPrimary),
+        decoration: InputDecoration(
+          labelText: label,
+          hintText: hint,
+          suffixIcon: suffixIcon,
+          isDense: true,
+          filled: true,
+          fillColor: AppConstants.surfacePrimary,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppConstants.hairlineBorder),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppConstants.hairlineBorder),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(
+              color: AppConstants.brandNavy,
+              width: 1.4,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EquipmentRowControllers {
+  final TextEditingController name;
+  final TextEditingController qty;
+  final TextEditingController unit;
+  final TextEditingController note;
+
+  _EquipmentRowControllers({
+    String name = '',
+    String qty = '',
+    String unit = '',
+    String note = '',
+  }) : name = TextEditingController(text: name),
+       qty = TextEditingController(text: qty),
+       unit = TextEditingController(text: unit),
+       note = TextEditingController(text: note);
+
+  factory _EquipmentRowControllers.fromItem(StabEquipmentItem item) {
+    return _EquipmentRowControllers(
+      name: item.name,
+      qty: item.qty,
+      unit: item.unit,
+      note: item.note,
+    );
+  }
+
+  void dispose() {
+    name.dispose();
+    qty.dispose();
+    unit.dispose();
+    note.dispose();
+  }
+}
+
+/// Layar Pratinjau, Cetak & Unduh PDF STAB (dapat diakses langsung dari Admin maupun Teknisi).
+class StabPdfPreviewScreen extends StatelessWidget {
+  final StabFormData data;
+
+  const StabPdfPreviewScreen({super.key, required this.data});
+
+  /// Helper 1-ketuk untuk membuka PDF STAB terbaru milik [customer] (memuat data tersimpan dari Firestore jika ada).
+  static Future<void> openForCustomer(
+    BuildContext context,
+    CustomerModel customer,
+  ) async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+    StabFormData? saved;
+    try {
+      saved = await StabStorageService.loadStabData(customer.id);
+    } finally {
+      if (context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+    }
+    if (!context.mounted) return;
+    final stabData = saved ?? StabFormData.fromCustomer(customer);
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => StabPdfPreviewScreen(data: stabData)),
+    );
+  }
+
+  String get _fileName {
+    final safeName = data.namaPelanggan
+        .trim()
+        .replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    return 'STAB_${safeName.isEmpty ? 'Pelanggan' : safeName}.pdf';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Pratinjau STAB (PDF)'),
+        backgroundColor: AppConstants.surfacePrimary,
+        foregroundColor: AppConstants.textPrimary,
+        elevation: 0,
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1),
+        ),
+      ),
+      body: PdfPreview(
+        build: (_) => StabPdfService.generatePdf(data),
+        pdfFileName: _fileName,
+        initialPageFormat: PdfPageFormat.a4,
+        canChangePageFormat: false,
+        canChangeOrientation: false,
+        canDebug: false,
+        allowPrinting: true,
+        allowSharing: true,
+      ),
+    );
+  }
+}
+
+class _SignaturePadDialog extends StatefulWidget {
+  final String title;
+
+  const _SignaturePadDialog({required this.title});
+
+  @override
+  State<_SignaturePadDialog> createState() => _SignaturePadDialogState();
+}
+
+class _SignaturePadDialogState extends State<_SignaturePadDialog> {
+  final List<List<Offset>> _strokes = [];
+  List<Offset>? _currentStroke;
+  Size _canvasSize = Size.zero;
+  bool _isSaving = false;
+
+  bool get _hasStrokes => _strokes.any((s) => s.isNotEmpty);
+
+  void _onPanStart(DragStartDetails details) {
+    setState(() {
+      _currentStroke = [details.localPosition];
+      _strokes.add(_currentStroke!);
+    });
+  }
+
+  void _onPanUpdate(DragUpdateDetails details) {
+    final pos = details.localPosition;
+    if (pos.dx < 0 ||
+        pos.dy < 0 ||
+        pos.dx > _canvasSize.width ||
+        pos.dy > _canvasSize.height) {
+      return;
+    }
+    setState(() {
+      _currentStroke?.add(pos);
+    });
+  }
+
+  void _onPanEnd(DragEndDetails details) {
+    _currentStroke = null;
+  }
+
+  Future<void> _saveSignature() async {
+    if (!_hasStrokes || _canvasSize.isEmpty || _isSaving) return;
+    setState(() => _isSaving = true);
+
+    try {
+      const double scale = 2.0;
+      final width = (_canvasSize.width * scale).ceil();
+      final height = (_canvasSize.height * scale).ceil();
+      final bounds = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder, bounds);
+
+      // Isi background putih solid agar buffer GPU Android (Impeller)
+      // tidak memunculkan sisa memori layar/artefak hijau.
+      canvas.drawRect(bounds, Paint()..color = Colors.white);
+
+      canvas.scale(scale, scale);
+
+      final paint = Paint()
+        ..color = const Color(0xFF111827)
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 2.6
+        ..style = PaintingStyle.stroke;
+
+      for (final stroke in _strokes) {
+        if (stroke.length == 1) {
+          canvas.drawCircle(
+            stroke.first,
+            1.4,
+            paint..style = PaintingStyle.fill,
+          );
+          paint.style = PaintingStyle.stroke;
+        } else if (stroke.length > 1) {
+          final path = Path()..moveTo(stroke.first.dx, stroke.first.dy);
+          for (int i = 1; i < stroke.length; i++) {
+            final prev = stroke[i - 1];
+            final curr = stroke[i];
+            final mid = Offset(
+              (prev.dx + curr.dx) / 2,
+              (prev.dy + curr.dy) / 2,
+            );
+            path.quadraticBezierTo(prev.dx, prev.dy, mid.dx, mid.dy);
+          }
+          path.lineTo(stroke.last.dx, stroke.last.dy);
+          canvas.drawPath(path, paint);
+        }
+      }
+
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(width, height);
+      picture.dispose();
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+
+      if (byteData != null && mounted) {
+        Navigator.pop(context, byteData.buffer.asUint8List());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppConstants.textPrimary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Goreskan tanda tangan di area kotak putih di bawah ini.',
+              style: TextStyle(fontSize: 12, color: AppConstants.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              height: 210,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppConstants.brandNavy.withValues(alpha: 0.35),
+                  width: 1.2,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(9),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    _canvasSize = Size(
+                      constraints.maxWidth,
+                      constraints.maxHeight,
+                    );
+                    return GestureDetector(
+                      onPanStart: _onPanStart,
+                      onPanUpdate: _onPanUpdate,
+                      onPanEnd: _onPanEnd,
+                      child: CustomPaint(
+                        size: _canvasSize,
+                        painter: _SignaturePainter(strokes: _strokes),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _hasStrokes
+                      ? () => setState(() => _strokes.clear())
+                      : null,
+                  icon: const Icon(Icons.refresh_rounded, size: 17),
+                  label: const Text('Hapus'),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Batal'),
+                ),
+                const SizedBox(width: 6),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppConstants.brandNavy,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: _hasStrokes && !_isSaving ? _saveSignature : null,
+                  icon: const Icon(Icons.check_rounded, size: 17),
+                  label: Text(_isSaving ? 'Menyimpan...' : 'Simpan TTD'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SignaturePainter extends CustomPainter {
+  final List<List<Offset>> strokes;
+
+  _SignaturePainter({required this.strokes});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFF111827)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 2.6
+      ..style = PaintingStyle.stroke;
+
+    for (final stroke in strokes) {
+      if (stroke.length == 1) {
+        canvas.drawCircle(stroke.first, 1.4, paint..style = PaintingStyle.fill);
+        paint.style = PaintingStyle.stroke;
+      } else if (stroke.length > 1) {
+        final path = Path()..moveTo(stroke.first.dx, stroke.first.dy);
+        for (int i = 1; i < stroke.length; i++) {
+          final prev = stroke[i - 1];
+          final curr = stroke[i];
+          final mid = Offset((prev.dx + curr.dx) / 2, (prev.dy + curr.dy) / 2);
+          path.quadraticBezierTo(prev.dx, prev.dy, mid.dx, mid.dy);
+        }
+        path.lineTo(stroke.last.dx, stroke.last.dy);
+        canvas.drawPath(path, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SignaturePainter oldDelegate) => true;
 }
 
 
@@ -8072,13 +9660,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     final stopwatch = Stopwatch()..start();
     try {
-      final response = await http
-          .get(Uri.parse('$target/api/packages'))
+final response = await http
+          .get(Uri.parse('$target/health'))
           .timeout(const Duration(seconds: 8));
       stopwatch.stop();
 
       if (!mounted) return;
-      if (response.statusCode >= 200 && response.statusCode < 500) {
+      if (response.statusCode == 200) {
         setState(() {
           _isTesting = false;
           _isConnected = true;
@@ -8461,15 +10049,21 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
       _attenuationValue! >= -25.5 &&
       _attenuationValue! <= -14.0;
 
-  bool get _hasNewPhoto => _pickedPhoto != null;
+bool get _hasNewPhoto => _pickedPhoto != null;
+
+  bool get _hasSnModem => _snController.text.trim().isNotEmpty;
 
   bool get _hasOdpPort {
     final odpPort = _odpPortController.text.trim();
-    return odpPort.isNotEmpty && odpPort != '-';
+    return odpPort.length >= 3 && odpPort.length <= 80 && odpPort != '-';
   }
 
   bool get _canSubmit =>
-      _isAcceptable && _hasOdpPort && _hasNewPhoto && !_isSubmitting;
+      _isAcceptable &&
+      _hasSnModem &&
+      _hasOdpPort &&
+      _hasNewPhoto &&
+      !_isSubmitting;
 
   void _onAttenuationChanged(String value) {
     final parsed = double.tryParse(value.trim().replaceAll(',', '.'));
@@ -8567,14 +10161,14 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
       return;
     }
 
-    final odpPort = _odpPortController.text.trim();
+final odpPort = _odpPortController.text.trim();
 
-    if (odpPort.isEmpty || odpPort == '-') {
+    if (odpPort.length < 3 || odpPort.length > 80 || odpPort == '-') {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: AppConstants.statusWarning,
           content: Text(
-            'ODP / Port wajib diisi. Contoh: ODP-MMD-PST-01 / Port 3',
+            'ODP / Port tidak valid (3–80 karakter). Contoh: ODP-MMD-PST-01 / Port 3',
           ),
         ),
       );
@@ -8690,14 +10284,16 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
         ? AppConstants.statusSuccess
         : AppConstants.brandRed;
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 12,
-        bottom: bottomInset + 20,
-      ),
-      child: SingleChildScrollView(
+return PopScope(
+      canPop: !_isSubmitting,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 12,
+          bottom: bottomInset + 20,
+        ),
+        child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -8941,9 +10537,10 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
               ),
             ),
             const SizedBox(height: 6),
-            TextField(
+TextField(
               controller: _snController,
               enabled: !_isSubmitting,
+              onChanged: (_) => setState(() {}),
               textCapitalization: TextCapitalization.characters,
               style: const TextStyle(
                 fontSize: 14,
@@ -8971,9 +10568,10 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
               ),
             ),
             const SizedBox(height: 6),
-            TextField(
+TextField(
               controller: _odpPortController,
               enabled: !_isSubmitting,
+              onChanged: (_) => setState(() {}),
               style: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
@@ -9194,13 +10792,15 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                             : Icons.lock_outline_rounded,
                         size: 18,
                       ),
-                label: Text(
+label: Text(
                   _isSubmitting
                       ? 'Memproses...'
                       : !_isAcceptable
                       ? 'Isi Redaman Sesuai Standar'
+                      : !_hasSnModem
+                      ? 'Isi SN Modem Dahulu'
                       : !_hasOdpPort
-                      ? 'Isi ODP / Port Dahulu'
+                      ? 'Isi ODP / Port (Min. 3 Karakter)'
                       : !_hasNewPhoto
                       ? 'Lampirkan Foto Bukti Dahulu'
                       : (widget.customer.needsRevision
@@ -9220,14 +10820,15 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppConstants.textSecondary,
-                  ),
+                ),
                 ),
               ),
             ],
           ],
         ),
       ),
-    );
+      ),
+    ); // <-- kurang satu penutup untuk PopScope
   }
 }
 
@@ -9241,6 +10842,7 @@ import '../../models/customer_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
+import '../admin/stab_document_screen.dart';
 import '../auth/login_screen.dart';
 import 'smart_quality_check_sheet.dart';
 
@@ -9446,7 +11048,11 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
       animation: _repository,
       builder: (context, _) {
         final jobs = _repository.getJobsForTechnician(widget.technicianName);
-        final newScheduledJobs = jobs.where((j) => !j.needsRevision).toList()
+        bool isRevisionJob(CustomerModel j) =>
+            j.needsRevision && j.status == CustomerStatus.progresInstalasi;
+
+        final revisionJobs = jobs.where(isRevisionJob).toList();
+        final newScheduledJobs = jobs.where((j) => !isRevisionJob(j)).toList()
           ..sort((a, b) {
             int order(CustomerStatus s) {
               switch (s) {
@@ -9465,14 +11071,6 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
 
             return order(a.status).compareTo(order(b.status));
           });
-
-        final revisionJobs = jobs
-            .where(
-              (j) =>
-                  j.needsRevision &&
-                  j.status == CustomerStatus.progresInstalasi,
-            )
-            .toList();
 
         final activeJobs = jobs
             .where((j) => j.status != CustomerStatus.selesai)
@@ -10048,6 +11646,47 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
               Expanded(child: _buildPrimaryAction(job, isRevision, isStartingThis)),
             ],
           ),
+          const SizedBox(height: 8),
+
+          // Baris 5: Akses STAB dari Admin & TTD Digital Pelanggan
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 38,
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => StabDocumentScreen(
+                          customer: job,
+                          isTechnicianMode: true,
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.draw_outlined, size: 16),
+                    label: const Text(
+                      'STAB & TTD Pelanggan',
+                      style: TextStyle(fontSize: 12.5),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 38,
+                child: OutlinedButton.icon(
+                  onPressed: () =>
+                      StabPdfPreviewScreen.openForCustomer(context, job),
+                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                  label: const Text(
+                    'PDF',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -10186,8 +11825,10 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
           ),
           const SizedBox(width: 6),
           Flexible(
-            child: Text(
-              'Selesai • ${job.opticalAttenuationDbm ?? 0} dBm',
+child: Text(
+              job.opticalAttenuationDbm != null
+                  ? 'Selesai • ${job.opticalAttenuationDbm} dBm'
+                  : 'Selesai',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppStyle.tabularNumber.copyWith(
@@ -10224,6 +11865,117 @@ class ApiService {
       'https://revisi-project.onrender.com';
   static const String defaultAdminApiKey = 'dev-local-only-key-32chars!';
   static const String _apiKeyPrefKey = 'admin_api_key';
+  static const String _authTokenPrefKey = 'auth_bearer_token';
+
+  static Future<String?> getAuthToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString(_authTokenPrefKey);
+    if (token != null && token.trim().isNotEmpty) {
+      return token.trim();
+    }
+    return null;
+  }
+
+  static Future<void> setAuthToken(String? token) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (token == null || token.trim().isEmpty) {
+      await prefs.remove(_authTokenPrefKey);
+    } else {
+      await prefs.setString(_authTokenPrefKey, token.trim());
+    }
+  }
+
+  /// Login resmi ke backend Go Fiber (POST /api/auth/login)
+  static Future<({bool success, String? token, Map<String, dynamic>? user, String? error})>
+      login({
+    required String username,
+    required String password,
+  }) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/login'),
+            headers: _publicHeaders,
+            body: jsonEncode({
+              'username': username.trim(),
+              'password': password.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 && decoded is Map && decoded['success'] == true) {
+        final token = (decoded['token'] ?? '').toString().trim();
+        final userRaw = decoded['user'];
+        if (token.isNotEmpty && userRaw is Map) {
+          await setAuthToken(token);
+          return (
+            success: true,
+            token: token,
+            user: Map<String, dynamic>.from(userRaw),
+            error: null,
+          );
+        }
+      }
+
+      return (
+        success: false,
+        token: null,
+        user: null,
+        error: _extractServerError(response),
+      );
+    } on TimeoutException {
+      return (
+        success: false,
+        token: null,
+        user: null,
+        error: 'Koneksi ke server timeout. Coba lagi.',
+      );
+    } catch (e) {
+      debugPrint('[ApiService] login error: $e');
+      return (
+        success: false,
+        token: null,
+        user: null,
+        error: 'Tidak dapat terhubung ke server.',
+      );
+    }
+  }
+
+  /// Logout dari backend & hapus token lokal
+  static Future<void> logout() async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      await http
+          .post(Uri.parse('$baseUrl/api/auth/logout'), headers: headers)
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
+    await setAuthToken(null);
+  }
+
+  static Future<HeaderMap> _authHeaders() => buildAuthHeaders();
+
+  /// Header autentikasi untuk dipakai oleh ApiService & StorageService.
+  /// Prioritas: Bearer Token hasil login, fallback X-API-Key hanya jika token kosong.
+  static Future<HeaderMap> buildAuthHeaders({bool includeJsonContentType = true}) async {
+    final headers = <String, String>{
+      'Accept': 'application/json',
+    };
+    if (includeJsonContentType) {
+      headers['Content-Type'] = 'application/json';
+    }
+
+    final token = await getAuthToken();
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    } else {
+      final apiKey = await getAdminApiKey();
+      headers['X-API-Key'] = apiKey;
+    }
+    return headers;
+  }
 
   static String _normalizeBaseUrl(String raw) {
     var url = raw.trim().replaceAll(RegExp(r'/+$'), '');
@@ -10262,15 +12014,6 @@ class ApiService {
   static Future<void> setAdminApiKey(String apiKey) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_apiKeyPrefKey, apiKey.trim());
-  }
-
-  static Future<HeaderMap> _authHeaders() async {
-    final apiKey = await getAdminApiKey();
-    return {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      'X-API-Key': apiKey,
-    };
   }
 
   static HeaderMap get _publicHeaders => const {
@@ -10705,15 +12448,8 @@ class ApiService {
         'opticalAttenuationDbm': opticalAttenuationDbm,
       };
 
-      if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
+if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
         body['installationPhotoUrl'] = installationPhotoUrl;
-      }
-
-      if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
-        body['installationPhotoUrl'] = installationPhotoUrl;
-        if (installationPhotoUrl.length < 250000) {
-          body['installation_photo_url'] = installationPhotoUrl;
-        }
       }
 
       final encodedId = Uri.encodeComponent(cleanId);
@@ -10891,6 +12627,7 @@ FILE: lib/services/auth_service.dart
 ================================================================================
 import 'package:flutter/foundation.dart';
 import '../models/user_model.dart';
+import 'api_service.dart';
 
 class AuthService extends ChangeNotifier {
   static final AuthService _instance = AuthService._internal();
@@ -10898,86 +12635,74 @@ class AuthService extends ChangeNotifier {
   AuthService._internal();
 
   UserModel? _currentUser;
+  String? _lastError;
+
   UserModel? get currentUser => _currentUser;
+  String? get lastError => _lastError;
   bool get isAuthenticated => _currentUser != null;
 
-  // Daftar akun resmi internal PT Mitra Media Data
-  static const List<UserModel> registeredUsers = [
-    UserModel(
-      id: 'usr_admin_01',
-      username: 'admin',
-      password: 'admin123',
-      fullName: 'Ahmad Fauzan',
-      role: UserRole.admin,
-      email: 'admin.dispatcher@mitramediadata.com',
-    ),
-    UserModel(
-      id: 'usr_leader_01',
-      username: 'leader',
-      password: 'leader123',
-      fullName: 'Koordinator Lapangan',
-      role: UserRole.leader,
-      email: 'leader.ops@mitramediadata.com',
-    ),
-    UserModel(
-      id: 'usr_tek_01',
-      username: 'tek_alpha',
-      password: 'tek123',
-      fullName: 'Budi Santoso & Doni',
-      role: UserRole.technician,
-      teamName: 'Tim Alpha (Budi & Doni)',
-      email: 'alpha.field@mitramediadata.com',
-    ),
-    UserModel(
-      id: 'usr_tek_02',
-      username: 'tek_beta',
-      password: 'tek123',
-      fullName: 'Agus P. & Rian',
-      role: UserRole.technician,
-      teamName: 'Tim Beta (Agus & Rian)',
-      email: 'beta.field@mitramediadata.com',
-    ),
-    UserModel(
-      id: 'usr_tek_03',
-      username: 'tek_gamma',
-      password: 'tek123',
-      fullName: 'Eko W. & Fajar',
-      role: UserRole.technician,
-      teamName: 'Tim Gamma (Eko & Fajar)',
-      email: 'gamma.field@mitramediadata.com',
-    ),
-  ];
+  UserRole _parseRole(String raw) {
+    switch (raw.trim().toLowerCase()) {
+      case 'admin':
+        return UserRole.admin;
+      case 'leader':
+        return UserRole.leader;
+      case 'technician':
+      default:
+        return UserRole.technician;
+    }
+  }
 
-  /// Login dengan deteksi role otomatis (Admin / Leader / Teknisi)
+  /// Login resmi ke backend Go Fiber (POST /api/auth/login)
   Future<UserModel?> login(
     String username,
     String password, {
     UserRole? expectedRole,
   }) async {
-    await Future.delayed(const Duration(milliseconds: 300));
+    _lastError = null;
+    final result = await ApiService.login(
+      username: username,
+      password: password,
+    );
 
-    final cleanUsername = username.trim().toLowerCase();
-    final cleanPassword = password.trim();
-
-    try {
-      final user = registeredUsers.firstWhere(
-        (u) =>
-            u.username.toLowerCase() == cleanUsername &&
-            u.password == cleanPassword &&
-            (expectedRole == null || u.role == expectedRole),
-      );
-      _currentUser = user;
-      notifyListeners();
-      return user;
-    } catch (_) {
+    if (!result.success || result.user == null) {
+      _lastError = result.error ?? 'ID Pengguna atau kata sandi tidak sesuai.';
       return null;
     }
+
+    final data = result.user!;
+    final role = _parseRole((data['role'] ?? '').toString());
+    if (expectedRole != null && role != expectedRole) {
+      await ApiService.setAuthToken(null);
+      _lastError = 'Akun tidak memiliki akses untuk peran ini.';
+      return null;
+    }
+
+    final team = (data['technicianTeam'] ?? data['teamName'] ?? '')
+        .toString()
+        .trim();
+
+    final user = UserModel(
+      id: (data['id'] ?? '').toString(),
+      username: (data['username'] ?? username.trim()).toString(),
+      password: '',
+      fullName: (data['fullName'] ?? '').toString(),
+      role: role,
+      teamName: team.isNotEmpty ? team : null,
+      email: (data['email'] ?? '').toString(),
+    );
+
+    _currentUser = user;
+    notifyListeners();
+    return user;
   }
 
-  /// Logout akun saat ini
-  void logout() {
+  /// Logout akun saat ini dan bersihkan Bearer Token
+  Future<void> logout() async {
     _currentUser = null;
+    _lastError = null;
     notifyListeners();
+    await ApiService.logout();
   }
 }
 
@@ -11003,6 +12728,7 @@ class CustomerRepository extends ChangeNotifier {
   bool _isLoading = false;
   bool _isLoadingPackages = false;
   String? _lastError;
+  String? _activeTechnicianName;
 
   List<CustomerModel> get allCustomers => List.unmodifiable(_customers);
   List<CustomerModel> get customers => allCustomers;
@@ -11048,7 +12774,7 @@ class CustomerRepository extends ChangeNotifier {
     }
   }
 
-/// Admin: Tambah paket baru.
+  /// Admin: Tambah paket baru.
   Future<bool> addPackage({
     required String name,
     required int speedMbps,
@@ -11085,7 +12811,7 @@ class CustomerRepository extends ChangeNotifier {
     List<String> features = const [],
     bool isActive = true,
     bool? isPopular,
-    bool isPromo = false,
+    bool? isPromo,
   }) async {
     PackageModel? existing;
     for (final p in _packages) {
@@ -11103,7 +12829,7 @@ class CustomerRepository extends ChangeNotifier {
       price: price.round(),
       isActive: isActive,
       isPopular: isPopular ?? existing?.isPopular ?? false,
-      isPromo: isPromo,
+      isPromo: isPromo ?? existing?.isPromo ?? false,
     );
     final success = await ApiService.updatePackage(pkg);
     if (success) await fetchPackages();
@@ -11128,41 +12854,36 @@ class CustomerRepository extends ChangeNotifier {
     return success;
   }
 
-  /// Admin: Ganti paket pelanggan berdasarkan nama paket.
-  /// Harga diambil otomatis dari daftar paket yang sudah dimuat.
+  /// Admin: Ganti paket pelanggan berdasarkan ID paket.
   Future<bool> updateCustomerPackage(
-  String customerId,
-  String newPackageId,
-) async {
-  CustomerModel? customer;
-
-  for (final c in _customers) {
-    if (c.id == customerId) {
-      customer = c;
-      break;
+    String customerId,
+    String newPackageId,
+  ) async {
+    CustomerModel? customer;
+    for (final c in _customers) {
+      if (c.id == customerId) {
+        customer = c;
+        break;
+      }
     }
-  }
+    if (customer == null) return false;
 
-  if (customer == null) return false;
+    if (_packages.isEmpty) await fetchPackages();
 
-  if (_packages.isEmpty) await fetchPackages();
-
-  PackageModel? pkg;
-
-  for (final p in _packages) {
-    if (p.id == newPackageId) {
-      pkg = p;
-      break;
+    PackageModel? pkg;
+    for (final p in _packages) {
+      if (p.id == newPackageId) {
+        pkg = p;
+        break;
+      }
     }
+    if (pkg == null) return false;
+
+    return changeCustomerPackage(
+      customer: customer,
+      newPackageId: pkg.id,
+    );
   }
-
-  if (pkg == null) return false;
-
-  return changeCustomerPackage(
-    customer: customer,
-    newPackageId: pkg.id,
-  );
-}
 
   /// Leader: Assign teknisi & jadwal (alias dari [scheduleAndAssignTechnician]).
   Future<bool> assignTechnician({
@@ -11182,6 +12903,7 @@ class CustomerRepository extends ChangeNotifier {
   }
 
   Future<void> fetchAllCustomers() async {
+    _activeTechnicianName = null;
     _isLoading = true;
     notifyListeners();
 
@@ -11202,22 +12924,25 @@ class CustomerRepository extends ChangeNotifier {
   }
 
   Future<void> fetchJobsForTechnician(String technicianName) async {
+    _activeTechnicianName = technicianName;
+    _isLoading = true;
+    notifyListeners();
+
     try {
       final jobs = await ApiService.fetchJobsForTechnician(technicianName);
-      if (jobs.isNotEmpty) {
-        _customers
-          ..clear()
-          ..addAll(jobs);
-        notifyListeners();
-        debugPrint(
-          '[CustomerRepository] Loaded ${jobs.length} jobs for $technicianName',
-        );
-      } else {
-        await fetchAllCustomers();
-      }
+      _customers
+        ..clear()
+        ..addAll(jobs);
+      _lastError = null;
+      debugPrint(
+        '[CustomerRepository] Loaded ${jobs.length} jobs for $technicianName',
+      );
     } catch (e) {
+      _lastError = e.toString().replaceFirst('Exception: ', '');
       debugPrint('[CustomerRepository] Gagal fetch jobs: $e');
-      await fetchAllCustomers();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
   }
 
@@ -11245,18 +12970,16 @@ class CustomerRepository extends ChangeNotifier {
 
   List<CustomerModel> getJobsForTechnician(String technicianName) {
     final target = technicianName.trim().toLowerCase();
-    return _customers
-        .where((c) {
-          final isValidStatus = c.status == CustomerStatus.dijadwalkan ||
-              c.status == CustomerStatus.progresInstalasi ||
-              c.status == CustomerStatus.menungguVerifikasi ||
-              c.status == CustomerStatus.selesai;
-          if (!isValidStatus || c.assignedTechnician == null) return false;
+    return _customers.where((c) {
+      final isValidStatus = c.status == CustomerStatus.dijadwalkan ||
+          c.status == CustomerStatus.progresInstalasi ||
+          c.status == CustomerStatus.menungguVerifikasi ||
+          c.status == CustomerStatus.selesai;
+      if (!isValidStatus || c.assignedTechnician == null) return false;
 
-          final assigned = c.assignedTechnician!.trim().toLowerCase();
-          return assigned.contains(target) || target.contains(assigned);
-        })
-        .toList();
+      final assigned = c.assignedTechnician!.trim().toLowerCase();
+      return assigned.contains(target) || target.contains(assigned);
+    }).toList();
   }
 
   CustomerModel? findByCodeOrPhone(String query) {
@@ -11275,41 +12998,41 @@ class CustomerRepository extends ChangeNotifier {
   // ==================== WORKFLOW METHODS (PANGGIL API) ====================
 
   /// Admin: Ganti paket pelanggan kapan saja sebelum lunas tanpa mengubah status lain
-Future<bool> changeCustomerPackage({
-  required CustomerModel customer,
-  required String newPackageId,
-}) async {
-  return verifyPackageAndPayment(
-    customerId: customer.id,
-    isPackageVerified: customer.isPackageVerified,
-    paymentStatus: customer.paymentStatus,
-    paymentMethod: customer.paymentMethod,
-    updatedPackageId: newPackageId,
-  );
-}
-
-  /// Admin: Approve pendaftaran awal ATAU update status pembayaran di tahap akhir
- Future<bool> verifyPackageAndPayment({
-  required String customerId,
-  required bool isPackageVerified,
-  required PaymentStatus paymentStatus,
-  String? updatedPackageId,
-  String? paymentMethod,
-}) async {
-  final success = await ApiService.verifyPayment(
-    customerId: customerId,
-    paymentStatus: paymentStatus.name,
-    isPackageVerified: isPackageVerified,
-    paymentMethod: paymentMethod,
-    updatedPackageId: updatedPackageId,
-  );
-
-  if (success) {
-    await fetchAllCustomers();
+  Future<bool> changeCustomerPackage({
+    required CustomerModel customer,
+    required String newPackageId,
+  }) async {
+    return verifyPackageAndPayment(
+      customerId: customer.id,
+      isPackageVerified: customer.isPackageVerified,
+      paymentStatus: customer.paymentStatus,
+      paymentMethod: customer.paymentMethod,
+      updatedPackageId: newPackageId,
+    );
   }
 
-  return success;
-}
+  /// Admin: Approve pendaftaran awal ATAU update status pembayaran di tahap akhir
+  Future<bool> verifyPackageAndPayment({
+    required String customerId,
+    required bool isPackageVerified,
+    required PaymentStatus paymentStatus,
+    String? updatedPackageId,
+    String? paymentMethod,
+  }) async {
+    final success = await ApiService.verifyPayment(
+      customerId: customerId,
+      paymentStatus: paymentStatus.name,
+      isPackageVerified: isPackageVerified,
+      paymentMethod: paymentMethod,
+      updatedPackageId: updatedPackageId,
+    );
+
+    if (success) {
+      await fetchAllCustomers();
+    }
+
+    return success;
+  }
 
   /// Leader: Jadwalkan & assign teknisi (tanpa perlu menunggu lunas)
   Future<bool> scheduleAndAssignTechnician({
@@ -11336,11 +13059,19 @@ Future<bool> changeCustomerPackage({
     return success;
   }
 
+  Future<void> _refreshAfterTechnicianAction() async {
+    if (_activeTechnicianName != null && _activeTechnicianName!.isNotEmpty) {
+      await fetchJobsForTechnician(_activeTechnicianName!);
+    } else {
+      await fetchAllCustomers();
+    }
+  }
+
   /// Teknisi: Mulai instalasi
   Future<bool> startInstallation(String customerId) async {
     final success = await ApiService.startInstallation(customerId);
     if (success) {
-      await fetchAllCustomers();
+      await _refreshAfterTechnicianAction();
     }
     return success;
   }
@@ -11370,7 +13101,7 @@ Future<bool> changeCustomerPackage({
 
     if (result.success) {
       _lastError = null;
-      await fetchAllCustomers();
+      await _refreshAfterTechnicianAction();
     } else {
       _lastError = result.error;
     }
@@ -11415,7 +13146,6 @@ Future<bool> changeCustomerPackage({
     super.dispose();
   }
 }
-
 
 ================================================================================
 FILE: lib/services/geo_calculation_service.dart
@@ -11613,11 +13343,11 @@ class NativeFtthEngine {
     return odpPowerDbm - (distanceKm * 0.35) - (spliceCount * 0.15) - 0.5;
   }
 
-  bool isAttenuationAcceptable(double attenuationDbm) {
+bool isAttenuationAcceptable(double attenuationDbm) {
     if (_isAcceptable != null) {
       return _isAcceptable!(attenuationDbm) == 1;
     }
-    return attenuationDbm >= -25.0 && attenuationDbm <= -14.0;
+    return attenuationDbm >= -25.5 && attenuationDbm <= -14.0;
   }
 }
 
@@ -11661,13 +13391,8 @@ class SettingsService {
   }
 
   /// Simpan URL backend baru
-  Future<void> setApiBaseUrl(String url) async {
-    // Bersihkan URL (trim, hapus slash di akhir)
-    String cleanUrl = url.trim();
-    if (cleanUrl.endsWith('/')) {
-      cleanUrl = cleanUrl.substring(0, cleanUrl.length - 1);
-    }
-
+Future<void> setApiBaseUrl(String url) async {
+    final cleanUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyApiBaseUrl, cleanUrl);
     _cachedUrl = cleanUrl;
@@ -11690,6 +13415,1162 @@ class SettingsService {
     await prefs.setBool(_keyIsFirstLaunch, false);
   }
 }
+
+================================================================================
+FILE: lib/services/stab_pdf_service.dart
+================================================================================
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import '../models/customer_model.dart';
+
+/// Item baris pada tabel III. BERITA PEMASANGAN ALAT
+class StabEquipmentItem {
+  String name;
+  String qty;
+  String unit;
+  String note;
+
+  StabEquipmentItem({
+    required this.name,
+    required this.qty,
+    required this.unit,
+    required this.note,
+  });
+
+  Map<String, dynamic> toMap() => {
+        'name': name,
+        'qty': qty,
+        'unit': unit,
+        'note': note,
+      };
+
+  factory StabEquipmentItem.fromMap(Map<String, dynamic> map) {
+    return StabEquipmentItem(
+      name: (map['name'] ?? '').toString(),
+      qty: (map['qty'] ?? '').toString(),
+      unit: (map['unit'] ?? '').toString(),
+      note: (map['note'] ?? '').toString(),
+    );
+  }
+}
+
+/// Model data template STAB (tanpa perlu perubahan skema database)
+class StabFormData {
+  // I. DATA PELANGGAN
+  String namaPelanggan;
+  String nik;
+  String alamatPelanggan;
+  String handphone;
+  String email;
+  String pic;
+  String odc;
+  String odp;
+
+  // II. LAYANAN
+  /// Nilai checkbox standar sesuai template:
+  /// 'Smart Home', 'Happy Home', 'Hemat 1', 'Hemat 2'
+  String jenisLayanan;
+  String layananLainnya;
+  String tanggalAktifasi;
+  String idPelanggan;
+  String lokasiPenyambungan;
+
+  // III. BERITA PEMASANGAN ALAT
+  List<StabEquipmentItem> equipmentList;
+
+  // PENGESAHAN
+  String namaPerusahaanTtd;
+  Uint8List? companySignatureBytes;
+  Uint8List? customerSignatureBytes;
+
+  // METADATA SINKRONISASI
+  bool savedByAdmin;
+  String? updatedBy;
+  DateTime? updatedAt;
+
+  StabFormData({
+    required this.namaPelanggan,
+    this.nik = '',
+    required this.alamatPelanggan,
+    required this.handphone,
+    this.email = '',
+    this.pic = '',
+    this.odc = '',
+    this.odp = '',
+    this.jenisLayanan = '',
+    this.layananLainnya = '',
+    required this.tanggalAktifasi,
+    required this.idPelanggan,
+    required this.lokasiPenyambungan,
+    required this.equipmentList,
+    this.namaPerusahaanTtd = '',
+    this.companySignatureBytes,
+    this.customerSignatureBytes,
+    this.savedByAdmin = false,
+    this.updatedBy,
+    this.updatedAt,
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'namaPelanggan': namaPelanggan,
+      'nik': nik,
+      'alamatPelanggan': alamatPelanggan,
+      'handphone': handphone,
+      'email': email,
+      'pic': pic,
+      'odc': odc,
+      'odp': odp,
+      'jenisLayanan': jenisLayanan,
+      'layananLainnya': layananLainnya,
+      'tanggalAktifasi': tanggalAktifasi,
+      'idPelanggan': idPelanggan,
+      'lokasiPenyambungan': lokasiPenyambungan,
+      'equipmentList': equipmentList.map((e) => e.toMap()).toList(),
+      'namaPerusahaanTtd': namaPerusahaanTtd,
+      'companySignatureBase64': companySignatureBytes != null &&
+              companySignatureBytes!.isNotEmpty
+          ? base64Encode(companySignatureBytes!)
+          : null,
+      'customerSignatureBase64': customerSignatureBytes != null &&
+              customerSignatureBytes!.isNotEmpty
+          ? base64Encode(customerSignatureBytes!)
+          : null,
+      'savedByAdmin': savedByAdmin,
+      'updatedBy': updatedBy,
+      'updatedAtIso': (updatedAt ?? DateTime.now()).toIso8601String(),
+    };
+  }
+
+  factory StabFormData.fromMap(Map<String, dynamic> map) {
+    Uint8List? decodeSig(dynamic raw) {
+      if (raw is String && raw.trim().isNotEmpty) {
+        try {
+          return base64Decode(raw.trim());
+        } catch (_) {
+          return null;
+        }
+      }
+      return null;
+    }
+
+    final rawEquip = map['equipmentList'];
+    final equipList = <StabEquipmentItem>[];
+    if (rawEquip is List) {
+      for (final item in rawEquip) {
+        if (item is Map) {
+          equipList.add(
+            StabEquipmentItem.fromMap(Map<String, dynamic>.from(item)),
+          );
+        }
+      }
+    }
+
+    DateTime? parsedDate;
+    final iso = map['updatedAtIso'];
+    if (iso is String && iso.isNotEmpty) {
+      parsedDate = DateTime.tryParse(iso);
+    }
+
+    return StabFormData(
+      namaPelanggan: (map['namaPelanggan'] ?? '').toString(),
+      nik: (map['nik'] ?? '').toString(),
+      alamatPelanggan: (map['alamatPelanggan'] ?? '').toString(),
+      handphone: (map['handphone'] ?? '').toString(),
+      email: (map['email'] ?? '').toString(),
+      pic: (map['pic'] ?? '').toString(),
+      odc: (map['odc'] ?? '').toString(),
+      odp: (map['odp'] ?? '').toString(),
+      jenisLayanan: (map['jenisLayanan'] ?? '').toString(),
+      layananLainnya: (map['layananLainnya'] ?? '').toString(),
+      tanggalAktifasi: (map['tanggalAktifasi'] ?? '').toString(),
+      idPelanggan: (map['idPelanggan'] ?? '').toString(),
+      lokasiPenyambungan: (map['lokasiPenyambungan'] ?? '').toString(),
+      equipmentList: equipList,
+      namaPerusahaanTtd: (map['namaPerusahaanTtd'] ?? '').toString(),
+      companySignatureBytes: decodeSig(map['companySignatureBase64']),
+      customerSignatureBytes: decodeSig(map['customerSignatureBase64']),
+      savedByAdmin: map['savedByAdmin'] == true,
+      updatedBy: map['updatedBy']?.toString(),
+      updatedAt: parsedDate,
+    );
+  }
+
+  static const List<String> standardServices = [
+    'Smart Home',
+    'Happy Home',
+    'Hemat 1',
+    'Hemat 2',
+  ];
+
+  /// Membuat data awal otomatis dari CustomerModel (field yang belum ada dibiarkan kosong)
+  factory StabFormData.fromCustomer(CustomerModel customer) {
+    final pkgLower = customer.selectedPackage.toLowerCase();
+    String matchedService = '';
+    String otherService = '';
+
+    for (final svc in standardServices) {
+      if (pkgLower.contains(svc.toLowerCase())) {
+        matchedService = svc;
+        break;
+      }
+    }
+    if (matchedService.isEmpty && customer.selectedPackage.trim().isNotEmpty) {
+      otherService = customer.selectedPackage.trim();
+    }
+
+    final odpCombined = () {
+      final code = customer.nearestOdpCode.trim();
+      final port = (customer.odpPortUsed ?? '').trim();
+      if (code.isNotEmpty && port.isNotEmpty) {
+        return '$code ($port)';
+      }
+      return code.isNotEmpty ? code : port;
+    }();
+
+    final activationDate = customer.completedAt ?? DateTime.now();
+
+    final apName = (customer.modemSerialNumber != null &&
+            customer.modemSerialNumber!.trim().isNotEmpty)
+        ? 'Access Point (SN: ${customer.modemSerialNumber!.trim()})'
+        : 'Access Point';
+
+    return StabFormData(
+      namaPelanggan: customer.fullName.trim(),
+      nik: '',
+      alamatPelanggan: customer.address.trim(),
+      handphone: customer.phoneNumber.trim(),
+      email: '',
+      pic: (customer.assignedTechnician ?? '').trim(),
+      odc: '',
+      odp: odpCombined,
+      jenisLayanan: matchedService,
+      layananLainnya: otherService,
+      tanggalAktifasi: _formatIndonesianDate(activationDate),
+      idPelanggan: customer.registrationCode.trim(),
+      lokasiPenyambungan: customer.address.trim(),
+      equipmentList: [
+        StabEquipmentItem(
+          name: apName,
+          qty: '1',
+          unit: 'Unit',
+          note: 'Status dipinjamkan',
+        ),
+        StabEquipmentItem(
+          name: 'Drop Core',
+          qty: '1',
+          unit: 'Lot',
+          note: 'Status dipinjamkan',
+        ),
+        StabEquipmentItem(name: '', qty: '', unit: '', note: ''),
+        StabEquipmentItem(name: '', qty: '', unit: '', note: ''),
+        StabEquipmentItem(name: '', qty: '', unit: '', note: ''),
+      ],
+      namaPerusahaanTtd: '',
+    );
+  }
+
+  static String _formatIndonesianDate(DateTime date) {
+    const months = [
+      'Januari',
+      'Februari',
+      'Maret',
+      'April',
+      'Mei',
+      'Juni',
+      'Juli',
+      'Agustus',
+      'September',
+      'Oktober',
+      'November',
+      'Desember',
+    ];
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+}
+
+class StabPdfService {
+  static const PdfColor _navyPrimary = PdfColor.fromInt(0xFF1F4E79);
+  static const PdfColor _bannerBlue = PdfColor.fromInt(0xFF2B6097);
+  static const PdfColor _bannerDarkBox = PdfColor.fromInt(0xFF1E4976);
+  static const PdfColor _textDark = PdfColor.fromInt(0xFF1A1A1A);
+  static const PdfColor _textMuted = PdfColor.fromInt(0xFF4A4A4A);
+  static const PdfColor _borderDark = PdfColor.fromInt(0xFF222222);
+
+  static Future<Uint8List> generatePdf(StabFormData data) async {
+    final doc = pw.Document(
+      title: 'STAB - ${data.namaPelanggan}',
+      author: 'PT. Mitra Media Data',
+    );
+
+    pw.MemoryImage? logoImage;
+    try {
+      final bytes = await rootBundle.load('assets/images/logo_mimedia.png');
+      logoImage = pw.MemoryImage(bytes.buffer.asUint8List());
+    } catch (_) {
+      logoImage = null;
+    }
+
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(30, 22, 30, 20),
+        build: (context) {
+          return pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              _buildHeader(logoImage),
+              pw.SizedBox(height: 6),
+              pw.Container(height: 1.5, color: _navyPrimary),
+              pw.SizedBox(height: 8),
+
+              // I. DATA PELANGGAN
+              _buildSectionTitle('I.', 'DATA PELANGGAN'),
+              pw.SizedBox(height: 3),
+              _buildFieldRow('Nama Pelanggan', data.namaPelanggan),
+              _buildFieldRow('NIK', data.nik),
+              _buildFieldRow('Alamat Pelanggan', data.alamatPelanggan),
+              _buildFieldRow('Handphone', data.handphone),
+              _buildFieldRow('Email', data.email),
+              _buildFieldRow('PIC', data.pic),
+              _buildFieldRow('ODC', data.odc),
+              _buildFieldRow('ODP', data.odp),
+
+              pw.SizedBox(height: 6),
+
+              // II. LAYANAN
+              _buildSectionTitle('II.', 'LAYANAN'),
+              pw.SizedBox(height: 3),
+              _buildServiceCheckboxRow(data),
+              _buildFieldRow('Tanggal Aktifasi', data.tanggalAktifasi),
+              _buildFieldRow('ID Pelanggan', data.idPelanggan),
+              _buildFieldRow('Lokasi Penyambungan', data.lokasiPenyambungan),
+
+              pw.SizedBox(height: 6),
+
+              // III. BERITA PEMASANGAN ALAT
+              _buildSectionTitle('III.', 'BERITA PEMASANGAN ALAT'),
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(left: 24, top: 2, bottom: 4),
+                child: pw.Text(
+                  'Telah mengetahui dan menyetujui untuk pemasangan alat sebagai berikut:',
+                  style: const pw.TextStyle(fontSize: 8.5, color: _textDark),
+                ),
+              ),
+              _buildEquipmentTable(data.equipmentList, logoImage),
+
+              pw.SizedBox(height: 8),
+
+              // PERNYATAAN
+              _buildStatementSection(),
+
+              pw.SizedBox(height: 8),
+
+              // PENGESAHAN
+              _buildSignatureSection(data),
+
+              pw.Spacer(),
+
+              // FOOTER: Prosedur Penanganan Gangguan
+              _buildFooterProcedure(),
+            ],
+          );
+        },
+      ),
+    );
+
+    return doc.save();
+  }
+
+  static pw.Widget _buildHeader(pw.MemoryImage? logoImage) {
+    return pw.Row(
+      crossAxisAlignment: pw.CrossAxisAlignment.center,
+      children: [
+        // Kiri: Logo Mi-MEDIA
+        pw.Expanded(
+          flex: 3,
+          child: logoImage != null
+              ? pw.Align(
+                  alignment: pw.Alignment.centerLeft,
+                  child: pw.Image(logoImage, height: 38, fit: pw.BoxFit.contain),
+                )
+              : pw.Text(
+                  'Mi-MEDIA',
+                  style: pw.TextStyle(
+                    fontSize: 16,
+                    fontWeight: pw.FontWeight.bold,
+                    color: _navyPrimary,
+                  ),
+                ),
+        ),
+
+        // Tengah: Judul Surat dalam Kotak
+        pw.Expanded(
+          flex: 4,
+          child: pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: _borderDark, width: 1.0),
+            ),
+            child: pw.Column(
+              mainAxisSize: pw.MainAxisSize.min,
+              children: [
+                pw.Text(
+                  'SURAT TANDA AKTIVASI',
+                  textAlign: pw.TextAlign.center,
+                  style: pw.TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: pw.FontWeight.bold,
+                    color: _textDark,
+                  ),
+                ),
+                pw.SizedBox(height: 1),
+                pw.Text(
+                  'BERLANGGANAN',
+                  textAlign: pw.TextAlign.center,
+                  style: pw.TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: pw.FontWeight.bold,
+                    color: _textDark,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // Kanan: Info Perusahaan
+        pw.Expanded(
+          flex: 3,
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.end,
+            children: [
+              pw.Text(
+                'PT. MITRA MEDIA DATA',
+                style: pw.TextStyle(
+                  fontSize: 7.5,
+                  fontWeight: pw.FontWeight.bold,
+                  color: _navyPrimary,
+                ),
+              ),
+              pw.SizedBox(height: 2),
+              pw.Text(
+                'sales@mmd.net.id',
+                style: const pw.TextStyle(fontSize: 6.8, color: _textMuted),
+              ),
+              pw.Text(
+                '+62 254 3200 000 / +62 817 707 88',
+                style: const pw.TextStyle(fontSize: 6.8, color: _textMuted),
+              ),
+              pw.Text(
+                'www.mmd.co.id',
+                style: const pw.TextStyle(fontSize: 6.8, color: _textMuted),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  static pw.Widget _buildSectionTitle(String roman, String title) {
+    return pw.Row(
+      children: [
+        pw.SizedBox(
+          width: 24,
+          child: pw.Text(
+            roman,
+            style: pw.TextStyle(
+              fontSize: 8.8,
+              fontWeight: pw.FontWeight.bold,
+              color: _textDark,
+            ),
+          ),
+        ),
+        pw.Text(
+          title,
+          style: pw.TextStyle(
+            fontSize: 8.8,
+            fontWeight: pw.FontWeight.bold,
+            color: _textDark,
+          ),
+        ),
+      ],
+    );
+  }
+
+  static pw.Widget _buildFieldRow(String label, String value) {
+    final trimmed = value.trim();
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(left: 24, bottom: 3.5),
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.SizedBox(
+            width: 118,
+            child: pw.Text(
+              label,
+              style: const pw.TextStyle(fontSize: 8.5, color: _textDark),
+            ),
+          ),
+          pw.SizedBox(
+            width: 10,
+            child: pw.Text(
+              ':',
+              style: const pw.TextStyle(fontSize: 8.5, color: _textDark),
+            ),
+          ),
+          pw.Expanded(
+            child: trimmed.isEmpty
+                ? pw.Container(
+                    height: 10,
+                    decoration: const pw.BoxDecoration(
+                      border: pw.Border(
+                        bottom: pw.BorderSide(
+                          color: PdfColors.grey700,
+                          width: 0.6,
+                          style: pw.BorderStyle.dotted,
+                        ),
+                      ),
+                    ),
+                  )
+                : pw.Text(
+                    trimmed,
+                    style: pw.TextStyle(
+                      fontSize: 8.5,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _textDark,
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static pw.Widget _buildServiceCheckboxRow(StabFormData data) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(left: 24, bottom: 4),
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.center,
+        children: [
+          pw.SizedBox(
+            width: 118,
+            child: pw.Text(
+              'Jenis Layanan',
+              style: const pw.TextStyle(fontSize: 8.5, color: _textDark),
+            ),
+          ),
+          pw.SizedBox(
+            width: 10,
+            child: pw.Text(
+              ':',
+              style: const pw.TextStyle(fontSize: 8.5, color: _textDark),
+            ),
+          ),
+          pw.Expanded(
+            child: pw.Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              crossAxisAlignment: pw.WrapCrossAlignment.center,
+              children: [
+                ...StabFormData.standardServices.map((svc) {
+                  final checked = data.jenisLayanan.trim().toLowerCase() ==
+                      svc.toLowerCase();
+                  return _buildCheckboxItem(svc, checked);
+                }),
+                if (data.layananLainnya.trim().isNotEmpty)
+                  _buildCheckboxItem(data.layananLainnya.trim(), true),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static pw.Widget _buildCheckboxItem(String label, bool checked) {
+    return pw.Row(
+      mainAxisSize: pw.MainAxisSize.min,
+      children: [
+        pw.Container(
+          width: 9.5,
+          height: 9.5,
+          alignment: pw.Alignment.center,
+          decoration: pw.BoxDecoration(
+            border: pw.Border.all(color: _borderDark, width: 0.8),
+          ),
+          child: checked
+              ? pw.Text(
+                  'v',
+                  style: pw.TextStyle(
+                    fontSize: 7.5,
+                    fontWeight: pw.FontWeight.bold,
+                    color: _textDark,
+                  ),
+                )
+              : pw.SizedBox(),
+        ),
+        pw.SizedBox(width: 4),
+        pw.Text(
+          label,
+          style: pw.TextStyle(
+            fontSize: 8.2,
+            fontWeight: checked ? pw.FontWeight.bold : pw.FontWeight.normal,
+            color: _textDark,
+          ),
+        ),
+      ],
+    );
+  }
+
+  static pw.Widget _buildEquipmentTable(
+    List<StabEquipmentItem> items,
+    pw.MemoryImage? logoImage,
+  ) {
+    final rows = items
+        .where(
+          (item) =>
+              item.name.trim().isNotEmpty ||
+              item.qty.trim().isNotEmpty ||
+              item.unit.trim().isNotEmpty ||
+              item.note.trim().isNotEmpty,
+        )
+        .toList();
+    while (rows.length < 5) {
+      rows.add(StabEquipmentItem(name: '', qty: '', unit: '', note: ''));
+    }
+
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(left: 24),
+      child: pw.Stack(
+        alignment: pw.Alignment.center,
+        children: [
+          if (logoImage != null)
+            pw.Opacity(
+              opacity: 0.18,
+              child: pw.Image(logoImage, height: 76, fit: pw.BoxFit.contain),
+            ),
+          pw.Table(
+            border: pw.TableBorder.all(color: _borderDark, width: 0.7),
+            columnWidths: const {
+              0: pw.FixedColumnWidth(26),
+              1: pw.FlexColumnWidth(3.4),
+              2: pw.FixedColumnWidth(36),
+              3: pw.FixedColumnWidth(48),
+              4: pw.FlexColumnWidth(2.6),
+            },
+            children: [
+              // Header
+              pw.TableRow(
+                decoration: const pw.BoxDecoration(
+                  color: PdfColor.fromInt(0xFFF3F5F8),
+                ),
+                children: [
+                  _tableHeaderCell('No'),
+                  _tableHeaderCell('Nama Barang/Alat'),
+                  _tableHeaderCell('Qty'),
+                  _tableHeaderCell('Satuan'),
+                  _tableHeaderCell('Ket'),
+                ],
+              ),
+              // Data rows
+              ...List.generate(rows.length, (i) {
+                final item = rows[i];
+                final hasContent = item.name.trim().isNotEmpty ||
+                    item.qty.trim().isNotEmpty ||
+                    item.unit.trim().isNotEmpty ||
+                    item.note.trim().isNotEmpty;
+                final noLabel = hasContent ? '${i + 1}' : '';
+                return pw.TableRow(
+                  children: [
+                    _tableDataCell(noLabel, align: pw.TextAlign.center),
+                    _tableDataCell(item.name.trim()),
+                    _tableDataCell(item.qty.trim(), align: pw.TextAlign.center),
+                    _tableDataCell(item.unit.trim(), align: pw.TextAlign.center),
+                    _tableDataCell(item.note.trim(), align: pw.TextAlign.center),
+                  ],
+                );
+              }),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  static pw.Widget _tableHeaderCell(String text) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      child: pw.Text(
+        text,
+        textAlign: pw.TextAlign.center,
+        style: pw.TextStyle(
+          fontSize: 8.2,
+          fontWeight: pw.FontWeight.bold,
+          color: _textDark,
+        ),
+      ),
+    );
+  }
+
+  static pw.Widget _tableDataCell(
+    String text, {
+    pw.TextAlign align = pw.TextAlign.left,
+  }) {
+    return pw.Container(
+      height: 17,
+      alignment: align == pw.TextAlign.center
+          ? pw.Alignment.center
+          : pw.Alignment.centerLeft,
+      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      child: pw.Text(
+        text,
+        textAlign: align,
+        maxLines: 1,
+        style: const pw.TextStyle(fontSize: 8.0, color: _textDark),
+      ),
+    );
+  }
+
+  static pw.Widget _buildStatementSection() {
+    const terms = [
+      'Penyelenggara Jasa layanan Internet, berkewajiban memberikan jasa layanan berupa koneksi internet sebagaimana yang tertera di atas.',
+      'Penyelenggara Jasa Layanan Internet, berkewajiban menyediakan layanan bantuan teknis ditangani langsung oleh Technical Support melalui layanan telepon/SMS selama 24 jam penuh dan kunjungan jika diperlukan.',
+      'Penyelenggara Jasa Layanan Internet, memberikan jaminan koneksi sebesar 98% dihitung 24 jam penuh dan dikalkulasi pada tiap bulannya.',
+      'Pelanggan aktif bersedia untuk menjaga alat yang telah terpasang, yang bersifat dipinjamkan, bersedia untuk bekerjasama dan jika sudah menjadi pelanggan tidak aktif maka alat akan diambil oleh penyelenggara layanan internet.',
+      'Surat Tanda Aktifasi Berlangganan bersifat Kontrak dan secara otomatis diperpanjang jika Klien Aktif tidak menyatakan Non-Aktif Secara Tertulis.',
+      'Pelanggan tidak diperbolehkan mendistribusikan/menjual kembali layanan internet.',
+    ];
+
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Text(
+          'PERNYATAAN',
+          style: pw.TextStyle(
+            fontSize: 8.8,
+            fontWeight: pw.FontWeight.bold,
+            decoration: pw.TextDecoration.underline,
+            color: _textDark,
+          ),
+        ),
+        pw.SizedBox(height: 3),
+        pw.Text(
+          'Telah selesai dipasang dan ditest dengan hasil baik serta dinyatakan siap digunakan/dioperasikan terhitung sejak tanggal penandatanganan Surat Tanda Aktifasi Berlangganan ini. Dan dinyatakan sebagai Klien Aktif.',
+          textAlign: pw.TextAlign.justify,
+          style: const pw.TextStyle(fontSize: 7.8, color: _textDark, lineSpacing: 1.2),
+        ),
+        pw.SizedBox(height: 4),
+        pw.Text(
+          'Adapun sebagai Klien Aktif akan mendapatkan Hak dan Kewajiban dari PT. Mitra Media Data sebagai berikut :',
+          style: const pw.TextStyle(fontSize: 7.8, color: _textDark),
+        ),
+        pw.SizedBox(height: 2),
+        ...List.generate(terms.length, (index) {
+          return pw.Padding(
+            padding: const pw.EdgeInsets.only(left: 10, bottom: 1.5),
+            child: pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.SizedBox(
+                  width: 13,
+                  child: pw.Text(
+                    '${index + 1}.',
+                    style: const pw.TextStyle(fontSize: 7.6, color: _textDark),
+                  ),
+                ),
+                pw.Expanded(
+                  child: pw.Text(
+                    terms[index],
+                    textAlign: pw.TextAlign.justify,
+                    style: const pw.TextStyle(
+                      fontSize: 7.6,
+                      color: _textDark,
+                      lineSpacing: 1.15,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  static pw.Widget _buildSignatureSection(StabFormData data) {
+    final companySignName = data.namaPerusahaanTtd.trim();
+    final customerSignName = data.namaPelanggan.trim();
+
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Text(
+          'PENGESAHAN',
+          style: pw.TextStyle(
+            fontSize: 8.8,
+            fontWeight: pw.FontWeight.bold,
+            decoration: pw.TextDecoration.underline,
+            color: _textDark,
+          ),
+        ),
+        pw.SizedBox(height: 3),
+        pw.Text(
+          'Demikian Surat Tanda Aktifasi Berlangganan ini dibuat dalam rangkap 2 (dua) asli yang sama bunyinya dan mempunyai kekuatan hukum yang sama setelah ditandatangani oleh para pihak.',
+          textAlign: pw.TextAlign.justify,
+          style: const pw.TextStyle(fontSize: 7.8, color: _textDark, lineSpacing: 1.2),
+        ),
+        pw.SizedBox(height: 12),
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
+          children: [
+            _buildSignatureBox(
+              title: 'PT. Mitra Media Data',
+              signerName: companySignName,
+              signatureBytes: data.companySignatureBytes,
+            ),
+            _buildSignatureBox(
+              title: 'Pelanggan',
+              signerName: customerSignName,
+              signatureBytes: data.customerSignatureBytes,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  static pw.Widget _buildSignatureBox({
+    required String title,
+    required String signerName,
+    Uint8List? signatureBytes,
+  }) {
+    final hasSignature = signatureBytes != null && signatureBytes.isNotEmpty;
+    return pw.SizedBox(
+      width: 170,
+      child: pw.Column(
+        children: [
+          pw.Text(
+            title,
+            style: pw.TextStyle(
+              fontSize: 8.5,
+              fontWeight: pw.FontWeight.bold,
+              color: _textDark,
+            ),
+          ),
+          pw.Container(
+            height: 46,
+            alignment: pw.Alignment.center,
+            padding: const pw.EdgeInsets.symmetric(vertical: 2),
+            child: hasSignature
+                ? pw.Image(
+                    pw.MemoryImage(signatureBytes),
+                    height: 42,
+                    fit: pw.BoxFit.contain,
+                  )
+                : pw.SizedBox(),
+          ),
+          pw.Container(
+            width: 145,
+            decoration: signerName.isEmpty
+                ? const pw.BoxDecoration(
+                    border: pw.Border(
+                      bottom: pw.BorderSide(
+                        color: _borderDark,
+                        width: 0.7,
+                        style: pw.BorderStyle.dotted,
+                      ),
+                    ),
+                  )
+                : null,
+            padding: const pw.EdgeInsets.only(bottom: 2),
+            child: pw.Text(
+              signerName.isEmpty ? ' ' : '( $signerName )',
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(
+                fontSize: 8.2,
+                fontWeight: pw.FontWeight.bold,
+                color: _textDark,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static pw.Widget _buildFooterProcedure() {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        pw.Center(
+          child: pw.Text(
+            'Prosedur Penanganan Gangguan',
+            style: pw.TextStyle(
+              fontSize: 8.5,
+              fontWeight: pw.FontWeight.bold,
+              decoration: pw.TextDecoration.underline,
+              color: _textDark,
+            ),
+          ),
+        ),
+        pw.SizedBox(height: 5),
+        pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: pw.BoxDecoration(
+            color: _bannerBlue,
+            borderRadius: pw.BorderRadius.circular(3),
+          ),
+          child: pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              // Step 1
+              pw.Expanded(
+                flex: 2,
+                child: pw.Column(
+                  mainAxisSize: pw.MainAxisSize.min,
+                  children: [
+                    pw.Container(
+                      padding: const pw.EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 4,
+                      ),
+                      decoration: pw.BoxDecoration(
+                        color: PdfColors.amber200,
+                        borderRadius: pw.BorderRadius.circular(4),
+                      ),
+                      child: pw.Text(
+                        'TICKET',
+                        style: pw.TextStyle(
+                          fontSize: 7.0,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _navyPrimary,
+                        ),
+                      ),
+                    ),
+                    pw.SizedBox(height: 5),
+                    pw.Text(
+                      'Support Ticket',
+                      textAlign: pw.TextAlign.center,
+                      style: pw.TextStyle(
+                        fontSize: 7.2,
+                        fontWeight: pw.FontWeight.bold,
+                        color: PdfColors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              _buildArrowSeparator(),
+
+              // Step 2: Level III
+              pw.Expanded(
+                flex: 3,
+                child: _buildEscalationStage(
+                  level: 'Level III (± 60 Menit)',
+                  role: 'Customer Support\nNOC',
+                  detail: '(Network Operation Center)',
+                ),
+              ),
+
+              _buildArrowSeparator(),
+
+              // Step 3: Level II
+              pw.Expanded(
+                flex: 4,
+                child: _buildEscalationStage(
+                  level: 'Level II (± 120 Menit)',
+                  role: 'Head of NOC',
+                  detail:
+                      'Email : Firman.Riyadhi@mmd.net.id\nHP/WA : +62 877-7400-2089\nTelp : (0254) 3200 000',
+                ),
+              ),
+
+              _buildArrowSeparator(),
+
+              // Step 4: Level I
+              pw.Expanded(
+                flex: 3,
+                child: _buildEscalationStage(
+                  level: 'Level I (± 180 Menit)',
+                  role: 'Head Operation and\nMaintenance',
+                  detail: 'Email : erik@mmd.net.id',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  static pw.Widget _buildArrowSeparator() {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 4),
+      child: pw.Text(
+        '>>',
+        style: pw.TextStyle(
+          fontSize: 9,
+          fontWeight: pw.FontWeight.bold,
+          color: PdfColors.lightBlue100,
+        ),
+      ),
+    );
+  }
+
+  static pw.Widget _buildEscalationStage({
+    required String level,
+    required String role,
+    required String detail,
+  }) {
+    return pw.Column(
+      mainAxisSize: pw.MainAxisSize.min,
+      children: [
+        pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+          decoration: pw.BoxDecoration(
+            color: _bannerDarkBox,
+            borderRadius: pw.BorderRadius.circular(2),
+          ),
+          child: pw.Text(
+            level,
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(
+              fontSize: 6.2,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColors.amber200,
+            ),
+          ),
+        ),
+        pw.SizedBox(height: 3),
+        pw.Text(
+          role,
+          textAlign: pw.TextAlign.center,
+          style: pw.TextStyle(
+            fontSize: 7.0,
+            fontWeight: pw.FontWeight.bold,
+            color: PdfColors.white,
+          ),
+        ),
+        pw.SizedBox(height: 2),
+        pw.Text(
+          detail,
+          textAlign: pw.TextAlign.center,
+          style: const pw.TextStyle(
+            fontSize: 5.8,
+            color: PdfColor.fromInt(0xFFE2ECF7),
+            lineSpacing: 1.15,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib/services/stab_storage_service.dart
+================================================================================
+import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'stab_pdf_service.dart';
+
+/// Service sinkronisasi data template STAB & TTD Digital antara Admin dan Teknisi.
+/// Menggunakan Cloud Firestore (koleksi `stab_documents`) + cache lokal SharedPreferences.
+class StabStorageService {
+  static const String _collectionName = 'stab_documents';
+  static const String _localPrefix = 'stab_doc_cache_';
+
+  static String _docKey(String customerId) =>
+      customerId.trim().replaceAll('/', '_');
+
+  /// Simpan data STAB (oleh Admin atau Teknisi).
+  /// Mengembalikan `true` jika berhasil tersinkron ke Firestore, `false` jika hanya tersimpan lokal.
+  static Future<bool> saveStabData({
+    required String customerId,
+    required StabFormData data,
+    required String updatedBy,
+  }) async {
+    final key = _docKey(customerId);
+    data.updatedBy = updatedBy;
+    data.updatedAt = DateTime.now();
+    if (updatedBy == 'admin') {
+      data.savedByAdmin = true;
+    }
+
+    final payload = data.toMap();
+
+    // Simpan ke cache lokal dulu agar tetap cepat & aman saat offline
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('$_localPrefix$key', jsonEncode(payload));
+    } catch (e) {
+      debugPrint('[StabStorageService] Gagal simpan cache lokal: $e');
+    }
+
+    // Sinkronkan ke Firestore agar perangkat lain (Teknisi / Admin) langsung menerima
+    try {
+      await FirebaseFirestore.instance
+          .collection(_collectionName)
+          .doc(key)
+          .set(payload, SetOptions(merge: true));
+      return true;
+    } catch (e) {
+      debugPrint('[StabStorageService] Gagal simpan ke Firestore: $e');
+      return false;
+    }
+  }
+
+  /// Ambil data STAB tersimpan untuk [customerId].
+  /// Memprioritaskan data terbaru dari Firestore, dengan fallback ke cache lokal.
+  static Future<StabFormData?> loadStabData(String customerId) async {
+    final key = _docKey(customerId);
+
+    // 1. Coba baca dari Firestore (sinkron antar HP Admin & Teknisi)
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection(_collectionName)
+          .doc(key)
+          .get();
+      if (snapshot.exists && snapshot.data() != null) {
+        final remoteMap = snapshot.data()!;
+        final parsed = StabFormData.fromMap(remoteMap);
+
+        // Perbarui cache lokal
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('$_localPrefix$key', jsonEncode(remoteMap));
+        } catch (_) {}
+
+        return parsed;
+      }
+    } catch (e) {
+      debugPrint('[StabStorageService] Gagal baca Firestore: $e');
+    }
+
+    // 2. Fallback ke cache lokal
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('$_localPrefix$key');
+      if (raw != null && raw.isNotEmpty) {
+        final map = jsonDecode(raw) as Map<String, dynamic>;
+        return StabFormData.fromMap(map);
+      }
+    } catch (e) {
+      debugPrint('[StabStorageService] Gagal baca cache lokal: $e');
+    }
+
+    return null;
+  }
+}
+
 
 ================================================================================
 FILE: lib/services/storage_service.dart
@@ -11722,9 +14603,10 @@ class StorageService {
     XFile photo,
     String customerId,
   ) async {
-    final rawUrl = await SettingsService().getApiBaseUrl();
-    final baseUrl = _normalizeBaseUrl(rawUrl);
-    final apiKey = await ApiService.getAdminApiKey();
+final baseUrl = await ApiService.getPublicBaseUrl();
+    final authHeaders = await ApiService.buildAuthHeaders(
+      includeJsonContentType: false,
+    );
 
     final file = File(photo.path);
 
@@ -11740,10 +14622,8 @@ class StorageService {
 
     final uri = Uri.parse('$baseUrl/api/uploads/installation-photo');
 
-    final request = http.MultipartRequest('POST', uri);
-
-    request.headers['X-API-Key'] = apiKey;
-    request.headers['Accept'] = 'application/json';
+final request = http.MultipartRequest('POST', uri);
+    request.headers.addAll(authHeaders);
 
     request.files.add(
       await http.MultipartFile.fromPath(
@@ -11834,9 +14714,10 @@ class StorageService {
   /// Upload gambar brosur/poster promo ke backend Go Fiber.
   /// Endpoint: POST /api/uploads/poster
   static Future<String> uploadPromoPoster(XFile photo) async {
-    final rawUrl = await SettingsService().getApiBaseUrl();
-    final baseUrl = _normalizeBaseUrl(rawUrl);
-    final apiKey = await ApiService.getAdminApiKey();
+final baseUrl = await ApiService.getPublicBaseUrl();
+    final authHeaders = await ApiService.buildAuthHeaders(
+      includeJsonContentType: false,
+    );
 
     final file = File(photo.path);
     if (!await file.exists()) {
@@ -11849,10 +14730,9 @@ class StorageService {
       throw Exception('Ukuran gambar brosur terlalu besar. Maksimal 5 MB.');
     }
 
-    final uri = Uri.parse('$baseUrl/api/uploads/poster');
+final uri = Uri.parse('$baseUrl/api/uploads/poster');
     final request = http.MultipartRequest('POST', uri);
-    request.headers['X-API-Key'] = apiKey;
-    request.headers['Accept'] = 'application/json';
+    request.headers.addAll(authHeaders);
 
     request.files.add(
       await http.MultipartFile.fromPath(
