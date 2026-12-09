@@ -17,6 +17,7 @@ class CustomerRepository extends ChangeNotifier {
   bool _isLoading = false;
   bool _isLoadingPackages = false;
   String? _lastError;
+  String? _activeTechnicianName;
 
   List<CustomerModel> get allCustomers => List.unmodifiable(_customers);
   List<CustomerModel> get customers => allCustomers;
@@ -62,7 +63,7 @@ class CustomerRepository extends ChangeNotifier {
     }
   }
 
-/// Admin: Tambah paket baru.
+  /// Admin: Tambah paket baru.
   Future<bool> addPackage({
     required String name,
     required int speedMbps,
@@ -99,7 +100,7 @@ class CustomerRepository extends ChangeNotifier {
     List<String> features = const [],
     bool isActive = true,
     bool? isPopular,
-    bool isPromo = false,
+    bool? isPromo,
   }) async {
     PackageModel? existing;
     for (final p in _packages) {
@@ -117,7 +118,7 @@ class CustomerRepository extends ChangeNotifier {
       price: price.round(),
       isActive: isActive,
       isPopular: isPopular ?? existing?.isPopular ?? false,
-      isPromo: isPromo,
+      isPromo: isPromo ?? existing?.isPromo ?? false,
     );
     final success = await ApiService.updatePackage(pkg);
     if (success) await fetchPackages();
@@ -142,41 +143,36 @@ class CustomerRepository extends ChangeNotifier {
     return success;
   }
 
-  /// Admin: Ganti paket pelanggan berdasarkan nama paket.
-  /// Harga diambil otomatis dari daftar paket yang sudah dimuat.
+  /// Admin: Ganti paket pelanggan berdasarkan ID paket.
   Future<bool> updateCustomerPackage(
-  String customerId,
-  String newPackageId,
-) async {
-  CustomerModel? customer;
-
-  for (final c in _customers) {
-    if (c.id == customerId) {
-      customer = c;
-      break;
+    String customerId,
+    String newPackageId,
+  ) async {
+    CustomerModel? customer;
+    for (final c in _customers) {
+      if (c.id == customerId) {
+        customer = c;
+        break;
+      }
     }
-  }
+    if (customer == null) return false;
 
-  if (customer == null) return false;
+    if (_packages.isEmpty) await fetchPackages();
 
-  if (_packages.isEmpty) await fetchPackages();
-
-  PackageModel? pkg;
-
-  for (final p in _packages) {
-    if (p.id == newPackageId) {
-      pkg = p;
-      break;
+    PackageModel? pkg;
+    for (final p in _packages) {
+      if (p.id == newPackageId) {
+        pkg = p;
+        break;
+      }
     }
+    if (pkg == null) return false;
+
+    return changeCustomerPackage(
+      customer: customer,
+      newPackageId: pkg.id,
+    );
   }
-
-  if (pkg == null) return false;
-
-  return changeCustomerPackage(
-    customer: customer,
-    newPackageId: pkg.id,
-  );
-}
 
   /// Leader: Assign teknisi & jadwal (alias dari [scheduleAndAssignTechnician]).
   Future<bool> assignTechnician({
@@ -196,6 +192,7 @@ class CustomerRepository extends ChangeNotifier {
   }
 
   Future<void> fetchAllCustomers() async {
+    _activeTechnicianName = null;
     _isLoading = true;
     notifyListeners();
 
@@ -216,22 +213,25 @@ class CustomerRepository extends ChangeNotifier {
   }
 
   Future<void> fetchJobsForTechnician(String technicianName) async {
+    _activeTechnicianName = technicianName;
+    _isLoading = true;
+    notifyListeners();
+
     try {
       final jobs = await ApiService.fetchJobsForTechnician(technicianName);
-      if (jobs.isNotEmpty) {
-        _customers
-          ..clear()
-          ..addAll(jobs);
-        notifyListeners();
-        debugPrint(
-          '[CustomerRepository] Loaded ${jobs.length} jobs for $technicianName',
-        );
-      } else {
-        await fetchAllCustomers();
-      }
+      _customers
+        ..clear()
+        ..addAll(jobs);
+      _lastError = null;
+      debugPrint(
+        '[CustomerRepository] Loaded ${jobs.length} jobs for $technicianName',
+      );
     } catch (e) {
+      _lastError = e.toString().replaceFirst('Exception: ', '');
       debugPrint('[CustomerRepository] Gagal fetch jobs: $e');
-      await fetchAllCustomers();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
   }
 
@@ -259,18 +259,16 @@ class CustomerRepository extends ChangeNotifier {
 
   List<CustomerModel> getJobsForTechnician(String technicianName) {
     final target = technicianName.trim().toLowerCase();
-    return _customers
-        .where((c) {
-          final isValidStatus = c.status == CustomerStatus.dijadwalkan ||
-              c.status == CustomerStatus.progresInstalasi ||
-              c.status == CustomerStatus.menungguVerifikasi ||
-              c.status == CustomerStatus.selesai;
-          if (!isValidStatus || c.assignedTechnician == null) return false;
+    return _customers.where((c) {
+      final isValidStatus = c.status == CustomerStatus.dijadwalkan ||
+          c.status == CustomerStatus.progresInstalasi ||
+          c.status == CustomerStatus.menungguVerifikasi ||
+          c.status == CustomerStatus.selesai;
+      if (!isValidStatus || c.assignedTechnician == null) return false;
 
-          final assigned = c.assignedTechnician!.trim().toLowerCase();
-          return assigned.contains(target) || target.contains(assigned);
-        })
-        .toList();
+      final assigned = c.assignedTechnician!.trim().toLowerCase();
+      return assigned.contains(target) || target.contains(assigned);
+    }).toList();
   }
 
   CustomerModel? findByCodeOrPhone(String query) {
@@ -289,41 +287,41 @@ class CustomerRepository extends ChangeNotifier {
   // ==================== WORKFLOW METHODS (PANGGIL API) ====================
 
   /// Admin: Ganti paket pelanggan kapan saja sebelum lunas tanpa mengubah status lain
-Future<bool> changeCustomerPackage({
-  required CustomerModel customer,
-  required String newPackageId,
-}) async {
-  return verifyPackageAndPayment(
-    customerId: customer.id,
-    isPackageVerified: customer.isPackageVerified,
-    paymentStatus: customer.paymentStatus,
-    paymentMethod: customer.paymentMethod,
-    updatedPackageId: newPackageId,
-  );
-}
-
-  /// Admin: Approve pendaftaran awal ATAU update status pembayaran di tahap akhir
- Future<bool> verifyPackageAndPayment({
-  required String customerId,
-  required bool isPackageVerified,
-  required PaymentStatus paymentStatus,
-  String? updatedPackageId,
-  String? paymentMethod,
-}) async {
-  final success = await ApiService.verifyPayment(
-    customerId: customerId,
-    paymentStatus: paymentStatus.name,
-    isPackageVerified: isPackageVerified,
-    paymentMethod: paymentMethod,
-    updatedPackageId: updatedPackageId,
-  );
-
-  if (success) {
-    await fetchAllCustomers();
+  Future<bool> changeCustomerPackage({
+    required CustomerModel customer,
+    required String newPackageId,
+  }) async {
+    return verifyPackageAndPayment(
+      customerId: customer.id,
+      isPackageVerified: customer.isPackageVerified,
+      paymentStatus: customer.paymentStatus,
+      paymentMethod: customer.paymentMethod,
+      updatedPackageId: newPackageId,
+    );
   }
 
-  return success;
-}
+  /// Admin: Approve pendaftaran awal ATAU update status pembayaran di tahap akhir
+  Future<bool> verifyPackageAndPayment({
+    required String customerId,
+    required bool isPackageVerified,
+    required PaymentStatus paymentStatus,
+    String? updatedPackageId,
+    String? paymentMethod,
+  }) async {
+    final success = await ApiService.verifyPayment(
+      customerId: customerId,
+      paymentStatus: paymentStatus.name,
+      isPackageVerified: isPackageVerified,
+      paymentMethod: paymentMethod,
+      updatedPackageId: updatedPackageId,
+    );
+
+    if (success) {
+      await fetchAllCustomers();
+    }
+
+    return success;
+  }
 
   /// Leader: Jadwalkan & assign teknisi (tanpa perlu menunggu lunas)
   Future<bool> scheduleAndAssignTechnician({
@@ -350,11 +348,19 @@ Future<bool> changeCustomerPackage({
     return success;
   }
 
+  Future<void> _refreshAfterTechnicianAction() async {
+    if (_activeTechnicianName != null && _activeTechnicianName!.isNotEmpty) {
+      await fetchJobsForTechnician(_activeTechnicianName!);
+    } else {
+      await fetchAllCustomers();
+    }
+  }
+
   /// Teknisi: Mulai instalasi
   Future<bool> startInstallation(String customerId) async {
     final success = await ApiService.startInstallation(customerId);
     if (success) {
-      await fetchAllCustomers();
+      await _refreshAfterTechnicianAction();
     }
     return success;
   }
@@ -384,7 +390,7 @@ Future<bool> changeCustomerPackage({
 
     if (result.success) {
       _lastError = null;
-      await fetchAllCustomers();
+      await _refreshAfterTechnicianAction();
     } else {
       _lastError = result.error;
     }

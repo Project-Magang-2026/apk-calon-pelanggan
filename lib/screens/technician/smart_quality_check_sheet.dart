@@ -67,15 +67,21 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
       _attenuationValue! >= -25.5 &&
       _attenuationValue! <= -14.0;
 
-  bool get _hasNewPhoto => _pickedPhoto != null;
+bool get _hasNewPhoto => _pickedPhoto != null;
+
+  bool get _hasSnModem => _snController.text.trim().isNotEmpty;
 
   bool get _hasOdpPort {
     final odpPort = _odpPortController.text.trim();
-    return odpPort.isNotEmpty && odpPort != '-';
+    return odpPort.length >= 3 && odpPort.length <= 80 && odpPort != '-';
   }
 
   bool get _canSubmit =>
-      _isAcceptable && _hasOdpPort && _hasNewPhoto && !_isSubmitting;
+      _isAcceptable &&
+      _hasSnModem &&
+      _hasOdpPort &&
+      _hasNewPhoto &&
+      !_isSubmitting;
 
   void _onAttenuationChanged(String value) {
     final parsed = double.tryParse(value.trim().replaceAll(',', '.'));
@@ -173,14 +179,14 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
       return;
     }
 
-    final odpPort = _odpPortController.text.trim();
+final odpPort = _odpPortController.text.trim();
 
-    if (odpPort.isEmpty || odpPort == '-') {
+    if (odpPort.length < 3 || odpPort.length > 80 || odpPort == '-') {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: AppConstants.statusWarning,
           content: Text(
-            'ODP / Port wajib diisi. Contoh: ODP-MMD-PST-01 / Port 3',
+            'ODP / Port tidak valid (3–80 karakter). Contoh: ODP-MMD-PST-01 / Port 3',
           ),
         ),
       );
@@ -296,14 +302,16 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
         ? AppConstants.statusSuccess
         : AppConstants.brandRed;
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 12,
-        bottom: bottomInset + 20,
-      ),
-      child: SingleChildScrollView(
+return PopScope(
+      canPop: !_isSubmitting,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 12,
+          bottom: bottomInset + 20,
+        ),
+        child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -547,9 +555,10 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
               ),
             ),
             const SizedBox(height: 6),
-            TextField(
+TextField(
               controller: _snController,
               enabled: !_isSubmitting,
+              onChanged: (_) => setState(() {}),
               textCapitalization: TextCapitalization.characters,
               style: const TextStyle(
                 fontSize: 14,
@@ -577,9 +586,10 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
               ),
             ),
             const SizedBox(height: 6),
-            TextField(
+TextField(
               controller: _odpPortController,
               enabled: !_isSubmitting,
+              onChanged: (_) => setState(() {}),
               style: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
@@ -800,13 +810,15 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                             : Icons.lock_outline_rounded,
                         size: 18,
                       ),
-                label: Text(
+label: Text(
                   _isSubmitting
                       ? 'Memproses...'
                       : !_isAcceptable
                       ? 'Isi Redaman Sesuai Standar'
+                      : !_hasSnModem
+                      ? 'Isi SN Modem Dahulu'
                       : !_hasOdpPort
-                      ? 'Isi ODP / Port Dahulu'
+                      ? 'Isi ODP / Port (Min. 3 Karakter)'
                       : !_hasNewPhoto
                       ? 'Lampirkan Foto Bukti Dahulu'
                       : (widget.customer.needsRevision
@@ -826,13 +838,14 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppConstants.textSecondary,
-                  ),
+                ),
                 ),
               ),
             ],
           ],
         ),
       ),
-    );
+      ),
+    ); // <-- kurang satu penutup untuk PopScope
   }
 }

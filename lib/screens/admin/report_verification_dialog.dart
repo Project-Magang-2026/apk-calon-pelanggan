@@ -256,8 +256,10 @@ Widget _buildPhotoPreview(String? photoPath) {
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+children: [
                       _infoRow('Tim Teknisi', c.assignedTechnician ?? '-'),
+                      const SizedBox(height: 6),
+                      _infoRow('ODP / Port', c.odpPortUsed ?? '-'),
                       const SizedBox(height: 6),
                       _infoRow('SN Modem / ONT', c.modemSerialNumber ?? '-'),
                       const SizedBox(height: 6),
@@ -266,7 +268,9 @@ Widget _buildPhotoPreview(String? photoPath) {
                         c.opticalAttenuationDbm != null
                             ? '${c.opticalAttenuationDbm} dBm'
                             : '-',
-                        valueColor: const Color(0xFF15803D),
+                        valueColor: c.isAttenuationAcceptable
+                            ? const Color(0xFF15803D)
+                            : const Color(0xFFDC2626),
                       ),
                     ],
                   ),

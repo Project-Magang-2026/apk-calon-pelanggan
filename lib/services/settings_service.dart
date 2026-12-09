@@ -34,13 +34,8 @@ class SettingsService {
   }
 
   /// Simpan URL backend baru
-  Future<void> setApiBaseUrl(String url) async {
-    // Bersihkan URL (trim, hapus slash di akhir)
-    String cleanUrl = url.trim();
-    if (cleanUrl.endsWith('/')) {
-      cleanUrl = cleanUrl.substring(0, cleanUrl.length - 1);
-    }
-
+Future<void> setApiBaseUrl(String url) async {
+    final cleanUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyApiBaseUrl, cleanUrl);
     _cachedUrl = cleanUrl;

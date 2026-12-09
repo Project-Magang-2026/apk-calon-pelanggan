@@ -9,6 +9,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await SettingsService().getApiBaseUrl();
 
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(

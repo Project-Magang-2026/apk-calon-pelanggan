@@ -55,13 +55,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     final stopwatch = Stopwatch()..start();
     try {
-      final response = await http
-          .get(Uri.parse('$target/api/packages'))
+final response = await http
+          .get(Uri.parse('$target/health'))
           .timeout(const Duration(seconds: 8));
       stopwatch.stop();
 
       if (!mounted) return;
-      if (response.statusCode >= 200 && response.statusCode < 500) {
+      if (response.statusCode == 200) {
         setState(() {
           _isTesting = false;
           _isConnected = true;

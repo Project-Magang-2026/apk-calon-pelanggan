@@ -16,6 +16,117 @@ class ApiService {
       'https://revisi-project.onrender.com';
   static const String defaultAdminApiKey = 'dev-local-only-key-32chars!';
   static const String _apiKeyPrefKey = 'admin_api_key';
+  static const String _authTokenPrefKey = 'auth_bearer_token';
+
+  static Future<String?> getAuthToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString(_authTokenPrefKey);
+    if (token != null && token.trim().isNotEmpty) {
+      return token.trim();
+    }
+    return null;
+  }
+
+  static Future<void> setAuthToken(String? token) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (token == null || token.trim().isEmpty) {
+      await prefs.remove(_authTokenPrefKey);
+    } else {
+      await prefs.setString(_authTokenPrefKey, token.trim());
+    }
+  }
+
+  /// Login resmi ke backend Go Fiber (POST /api/auth/login)
+  static Future<({bool success, String? token, Map<String, dynamic>? user, String? error})>
+      login({
+    required String username,
+    required String password,
+  }) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/login'),
+            headers: _publicHeaders,
+            body: jsonEncode({
+              'username': username.trim(),
+              'password': password.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 && decoded is Map && decoded['success'] == true) {
+        final token = (decoded['token'] ?? '').toString().trim();
+        final userRaw = decoded['user'];
+        if (token.isNotEmpty && userRaw is Map) {
+          await setAuthToken(token);
+          return (
+            success: true,
+            token: token,
+            user: Map<String, dynamic>.from(userRaw),
+            error: null,
+          );
+        }
+      }
+
+      return (
+        success: false,
+        token: null,
+        user: null,
+        error: _extractServerError(response),
+      );
+    } on TimeoutException {
+      return (
+        success: false,
+        token: null,
+        user: null,
+        error: 'Koneksi ke server timeout. Coba lagi.',
+      );
+    } catch (e) {
+      debugPrint('[ApiService] login error: $e');
+      return (
+        success: false,
+        token: null,
+        user: null,
+        error: 'Tidak dapat terhubung ke server.',
+      );
+    }
+  }
+
+  /// Logout dari backend & hapus token lokal
+  static Future<void> logout() async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      await http
+          .post(Uri.parse('$baseUrl/api/auth/logout'), headers: headers)
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
+    await setAuthToken(null);
+  }
+
+  static Future<HeaderMap> _authHeaders() => buildAuthHeaders();
+
+  /// Header autentikasi untuk dipakai oleh ApiService & StorageService.
+  /// Prioritas: Bearer Token hasil login, fallback X-API-Key hanya jika token kosong.
+  static Future<HeaderMap> buildAuthHeaders({bool includeJsonContentType = true}) async {
+    final headers = <String, String>{
+      'Accept': 'application/json',
+    };
+    if (includeJsonContentType) {
+      headers['Content-Type'] = 'application/json';
+    }
+
+    final token = await getAuthToken();
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    } else {
+      final apiKey = await getAdminApiKey();
+      headers['X-API-Key'] = apiKey;
+    }
+    return headers;
+  }
 
   static String _normalizeBaseUrl(String raw) {
     var url = raw.trim().replaceAll(RegExp(r'/+$'), '');
@@ -54,15 +165,6 @@ class ApiService {
   static Future<void> setAdminApiKey(String apiKey) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_apiKeyPrefKey, apiKey.trim());
-  }
-
-  static Future<HeaderMap> _authHeaders() async {
-    final apiKey = await getAdminApiKey();
-    return {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      'X-API-Key': apiKey,
-    };
   }
 
   static HeaderMap get _publicHeaders => const {
@@ -497,15 +599,8 @@ class ApiService {
         'opticalAttenuationDbm': opticalAttenuationDbm,
       };
 
-      if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
+if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
         body['installationPhotoUrl'] = installationPhotoUrl;
-      }
-
-      if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
-        body['installationPhotoUrl'] = installationPhotoUrl;
-        if (installationPhotoUrl.length < 250000) {
-          body['installation_photo_url'] = installationPhotoUrl;
-        }
       }
 
       final encodedId = Uri.encodeComponent(cleanId);

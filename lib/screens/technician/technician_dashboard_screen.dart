@@ -210,7 +210,11 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
       animation: _repository,
       builder: (context, _) {
         final jobs = _repository.getJobsForTechnician(widget.technicianName);
-        final newScheduledJobs = jobs.where((j) => !j.needsRevision).toList()
+        bool isRevisionJob(CustomerModel j) =>
+            j.needsRevision && j.status == CustomerStatus.progresInstalasi;
+
+        final revisionJobs = jobs.where(isRevisionJob).toList();
+        final newScheduledJobs = jobs.where((j) => !isRevisionJob(j)).toList()
           ..sort((a, b) {
             int order(CustomerStatus s) {
               switch (s) {
@@ -229,14 +233,6 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
 
             return order(a.status).compareTo(order(b.status));
           });
-
-        final revisionJobs = jobs
-            .where(
-              (j) =>
-                  j.needsRevision &&
-                  j.status == CustomerStatus.progresInstalasi,
-            )
-            .toList();
 
         final activeJobs = jobs
             .where((j) => j.status != CustomerStatus.selesai)
@@ -991,8 +987,10 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
           ),
           const SizedBox(width: 6),
           Flexible(
-            child: Text(
-              'Selesai • ${job.opticalAttenuationDbm ?? 0} dBm',
+child: Text(
+              job.opticalAttenuationDbm != null
+                  ? 'Selesai • ${job.opticalAttenuationDbm} dBm'
+                  : 'Selesai',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppStyle.tabularNumber.copyWith(

@@ -87,10 +87,10 @@ class NativeFtthEngine {
     return odpPowerDbm - (distanceKm * 0.35) - (spliceCount * 0.15) - 0.5;
   }
 
-  bool isAttenuationAcceptable(double attenuationDbm) {
+bool isAttenuationAcceptable(double attenuationDbm) {
     if (_isAcceptable != null) {
       return _isAcceptable!(attenuationDbm) == 1;
     }
-    return attenuationDbm >= -25.0 && attenuationDbm <= -14.0;
+    return attenuationDbm >= -25.5 && attenuationDbm <= -14.0;
   }
 }

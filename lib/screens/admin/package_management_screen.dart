@@ -530,7 +530,9 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                   ],
                 ),
               ),
-          );
+            );
+          },
+        );
       },
     ).whenComplete(() {
       nameCtrl.dispose();
@@ -541,8 +543,6 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
         ctrl.dispose();
       }
     });
-  }
-    );
   }
 
   void _confirmDeletePackage(PackageModel pkg) {

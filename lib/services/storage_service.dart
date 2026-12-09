@@ -26,9 +26,10 @@ class StorageService {
     XFile photo,
     String customerId,
   ) async {
-    final rawUrl = await SettingsService().getApiBaseUrl();
-    final baseUrl = _normalizeBaseUrl(rawUrl);
-    final apiKey = await ApiService.getAdminApiKey();
+final baseUrl = await ApiService.getPublicBaseUrl();
+    final authHeaders = await ApiService.buildAuthHeaders(
+      includeJsonContentType: false,
+    );
 
     final file = File(photo.path);
 
@@ -44,10 +45,8 @@ class StorageService {
 
     final uri = Uri.parse('$baseUrl/api/uploads/installation-photo');
 
-    final request = http.MultipartRequest('POST', uri);
-
-    request.headers['X-API-Key'] = apiKey;
-    request.headers['Accept'] = 'application/json';
+final request = http.MultipartRequest('POST', uri);
+    request.headers.addAll(authHeaders);
 
     request.files.add(
       await http.MultipartFile.fromPath(
@@ -138,9 +137,10 @@ class StorageService {
   /// Upload gambar brosur/poster promo ke backend Go Fiber.
   /// Endpoint: POST /api/uploads/poster
   static Future<String> uploadPromoPoster(XFile photo) async {
-    final rawUrl = await SettingsService().getApiBaseUrl();
-    final baseUrl = _normalizeBaseUrl(rawUrl);
-    final apiKey = await ApiService.getAdminApiKey();
+final baseUrl = await ApiService.getPublicBaseUrl();
+    final authHeaders = await ApiService.buildAuthHeaders(
+      includeJsonContentType: false,
+    );
 
     final file = File(photo.path);
     if (!await file.exists()) {
@@ -153,10 +153,9 @@ class StorageService {
       throw Exception('Ukuran gambar brosur terlalu besar. Maksimal 5 MB.');
     }
 
-    final uri = Uri.parse('$baseUrl/api/uploads/poster');
+final uri = Uri.parse('$baseUrl/api/uploads/poster');
     final request = http.MultipartRequest('POST', uri);
-    request.headers['X-API-Key'] = apiKey;
-    request.headers['Accept'] = 'application/json';
+    request.headers.addAll(authHeaders);
 
     request.files.add(
       await http.MultipartFile.fromPath(
