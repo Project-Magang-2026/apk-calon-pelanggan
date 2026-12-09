@@ -207,12 +207,13 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
               content: Text(
                 synced
                     ? (widget.isTechnicianMode
-                        ? 'Tanda tangan pelanggan tersimpan & tersinkron ke Admin.'
-                        : 'STAB tersimpan & siap diakses dari HP Teknisi.')
+                          ? 'Tanda tangan pelanggan tersimpan & tersinkron ke Admin.'
+                          : 'STAB tersimpan & siap diakses dari HP Teknisi.')
                     : 'Tersimpan lokal (gagal sinkron ke cloud, periksa koneksi internet).',
               ),
-              backgroundColor:
-                  synced ? AppConstants.statusSuccess : AppConstants.statusWarning,
+              backgroundColor: synced
+                  ? AppConstants.statusSuccess
+                  : AppConstants.statusWarning,
             ),
           );
         }
@@ -284,16 +285,14 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
     final data = _collectFormData();
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => StabPdfPreviewScreen(data: data),
-      ),
+      MaterialPageRoute(builder: (_) => StabPdfPreviewScreen(data: data)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool hasCustomerSig = _customerSignatureBytes != null &&
-        _customerSignatureBytes!.isNotEmpty;
+    final bool hasCustomerSig =
+        _customerSignatureBytes != null && _customerSignatureBytes!.isNotEmpty;
 
     return Scaffold(
       backgroundColor: AppConstants.surfaceSecondary,
@@ -322,16 +321,14 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
       body: _isLoadingSaved
           ? const Center(child: CircularProgressIndicator())
           : widget.isTechnicianMode
-              ? _buildTechnicianBody(hasCustomerSig)
-              : _buildAdminBody(hasCustomerSig),
+          ? _buildTechnicianBody(hasCustomerSig)
+          : _buildAdminBody(hasCustomerSig),
       bottomNavigationBar: SafeArea(
         child: Container(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
           decoration: const BoxDecoration(
             color: AppConstants.surfacePrimary,
-            border: Border(
-              top: BorderSide(color: AppConstants.hairlineBorder),
-            ),
+            border: Border(top: BorderSide(color: AppConstants.hairlineBorder)),
           ),
           child: widget.isTechnicianMode
               ? Row(
@@ -397,7 +394,10 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
                           onPressed: _isSaving
                               ? null
                               : () => _saveToCloud(showFeedback: true),
-                          icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                          icon: const Icon(
+                            Icons.cloud_upload_outlined,
+                            size: 18,
+                          ),
                           label: const Text('Simpan ke Teknisi'),
                         ),
                       ),
@@ -455,10 +455,11 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
                 : AppConstants.statusWarningBg,
             borderRadius: BorderRadius.circular(AppStyle.radiusCard),
             border: Border.all(
-              color: (_savedByAdmin
-                      ? AppConstants.statusSuccess
-                      : AppConstants.statusWarning)
-                  .withValues(alpha: 0.35),
+              color:
+                  (_savedByAdmin
+                          ? AppConstants.statusSuccess
+                          : AppConstants.statusWarning)
+                      .withValues(alpha: 0.35),
             ),
           ),
           child: Row(
@@ -694,11 +695,7 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
               hint: 'Kosongkan jika belum ada',
               keyboardType: TextInputType.number,
             ),
-            _buildTextField(
-              _alamatController,
-              'Alamat Pelanggan',
-              maxLines: 2,
-            ),
+            _buildTextField(_alamatController, 'Alamat Pelanggan', maxLines: 2),
             _buildTextField(
               _hpController,
               'Handphone',
@@ -780,7 +777,8 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
             _buildTextField(
               _otherServiceController,
               'Paket / Layanan Lainnya (Opsional)',
-              hint: 'Otomatis terisi jika paket tidak termasuk 4 pilihan di atas',
+              hint:
+                  'Otomatis terisi jika paket tidak termasuk 4 pilihan di atas',
             ),
             _buildTextField(
               _tanggalAktifasiController,
@@ -916,10 +914,7 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
             ),
             const Text(
               'Ketuk kotak di bawah untuk tanda tangan digital (TTD Pelanggan juga bisa diisi melalui HP Teknisi):',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppConstants.textSecondary,
-              ),
+              style: TextStyle(fontSize: 12, color: AppConstants.textSecondary),
             ),
             const SizedBox(height: 10),
             Row(
@@ -929,9 +924,10 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
                   child: _buildSignatureSlotCard(
                     label: 'PT. Mitra Media Data',
                     signatureBytes: _companySignatureBytes,
+                    readOnly: _companySignatureBytes != null &&
+                        _companySignatureBytes!.isNotEmpty,
                     onTap: () => _openSignaturePad(isCompany: true),
-                    onClear: () =>
-                        setState(() => _companySignatureBytes = null),
+                    onClear: () {},
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -961,11 +957,7 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
       ),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: fg,
-        ),
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg),
       ),
     );
   }
@@ -1020,6 +1012,18 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
                         color: AppConstants.brandRed,
                       ),
                     ),
+                  )
+                else if (hasSignature && readOnly)
+                  const Tooltip(
+                    message: 'TTD sudah dikunci',
+                    child: Padding(
+                      padding: EdgeInsets.all(2),
+                      child: Icon(
+                        Icons.lock_outline_rounded,
+                        size: 15,
+                        color: AppConstants.statusSuccess,
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -1041,10 +1045,7 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
               child: hasSignature
                   ? Padding(
                       padding: const EdgeInsets.all(6),
-                      child: Image.memory(
-                        signatureBytes,
-                        fit: BoxFit.contain,
-                      ),
+                      child: Image.memory(signatureBytes, fit: BoxFit.contain),
                     )
                   : Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -1163,10 +1164,10 @@ class _EquipmentRowControllers {
     String qty = '',
     String unit = '',
     String note = '',
-  })  : name = TextEditingController(text: name),
-        qty = TextEditingController(text: qty),
-        unit = TextEditingController(text: unit),
-        note = TextEditingController(text: note);
+  }) : name = TextEditingController(text: name),
+       qty = TextEditingController(text: qty),
+       unit = TextEditingController(text: unit),
+       note = TextEditingController(text: note);
 
   factory _EquipmentRowControllers.fromItem(StabEquipmentItem item) {
     return _EquipmentRowControllers(
@@ -1213,9 +1214,7 @@ class StabPdfPreviewScreen extends StatelessWidget {
     final stabData = saved ?? StabFormData.fromCustomer(customer);
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => StabPdfPreviewScreen(data: stabData),
-      ),
+      MaterialPageRoute(builder: (_) => StabPdfPreviewScreen(data: stabData)),
     );
   }
 
@@ -1300,12 +1299,18 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
     setState(() => _isSaving = true);
 
     try {
-      const double scale = 3.0;
+      const double scale = 2.0;
       final width = (_canvasSize.width * scale).ceil();
       final height = (_canvasSize.height * scale).ceil();
+      final bounds = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
 
       final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder);
+      final canvas = Canvas(recorder, bounds);
+
+      // Isi background putih solid agar buffer GPU Android (Impeller)
+      // tidak memunculkan sisa memori layar/artefak hijau.
+      canvas.drawRect(bounds, Paint()..color = Colors.white);
+
       canvas.scale(scale, scale);
 
       final paint = Paint()
@@ -1341,6 +1346,7 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
 
       final picture = recorder.endRecording();
       final image = await picture.toImage(width, height);
+      picture.dispose();
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();
 
@@ -1472,21 +1478,14 @@ class _SignaturePainter extends CustomPainter {
 
     for (final stroke in strokes) {
       if (stroke.length == 1) {
-        canvas.drawCircle(
-          stroke.first,
-          1.4,
-          paint..style = PaintingStyle.fill,
-        );
+        canvas.drawCircle(stroke.first, 1.4, paint..style = PaintingStyle.fill);
         paint.style = PaintingStyle.stroke;
       } else if (stroke.length > 1) {
         final path = Path()..moveTo(stroke.first.dx, stroke.first.dy);
         for (int i = 1; i < stroke.length; i++) {
           final prev = stroke[i - 1];
           final curr = stroke[i];
-          final mid = Offset(
-            (prev.dx + curr.dx) / 2,
-            (prev.dy + curr.dy) / 2,
-          );
+          final mid = Offset((prev.dx + curr.dx) / 2, (prev.dy + curr.dy) / 2);
           path.quadraticBezierTo(prev.dx, prev.dy, mid.dx, mid.dy);
         }
         path.lineTo(stroke.last.dx, stroke.last.dy);
