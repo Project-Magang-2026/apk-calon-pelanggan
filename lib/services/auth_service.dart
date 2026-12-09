@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import '../models/user_model.dart';
 import 'api_service.dart';
+import 'fcm_service.dart';
 
 class AuthService extends ChangeNotifier {
   static final AuthService _instance = AuthService._internal();
@@ -66,12 +67,15 @@ class AuthService extends ChangeNotifier {
     );
 
     _currentUser = user;
+    await FcmService.subscribeToRole(user.role.name, user.teamName); 
     notifyListeners();
     return user;
   }
 
-  /// Logout akun saat ini dan bersihkan Bearer Token
   Future<void> logout() async {
+    // UNSUBSCRIBE DARI SEMUA TOPIC
+    await FcmService.unsubscribeAll(); 
+    
     _currentUser = null;
     _lastError = null;
     notifyListeners();
