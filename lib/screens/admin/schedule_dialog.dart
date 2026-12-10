@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../models/customer_model.dart';
 import '../../services/api_service.dart';
 import '../../services/customer_repository.dart';
@@ -243,7 +243,7 @@ if (_availablePackages.isNotEmpty)
                           DropdownButtonFormField<String>(
                             key: ValueKey(_selectedPackageId),
   isExpanded: true,
-  value: _selectedPackageId.isNotEmpty ? _selectedPackageId : null,
+  initialValue: _selectedPackageId.isNotEmpty ? _selectedPackageId : null,
   decoration: const InputDecoration(
     labelText: 'Paket Internet (Sinkron Website)',
     contentPadding: EdgeInsets.symmetric(

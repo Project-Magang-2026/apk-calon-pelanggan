@@ -1,18 +1,20 @@
 ================================================================================
-DAFTAR ISI KODE LENGKAP: lib/services/ (9 file)
+DAFTAR ISI KODE LENGKAP: lib/services/ (11 file)
 ================================================================================
-01. lib/services/api_service.dart (678 baris)
-02. lib/services/auth_service.dart (91 baris)
-03. lib/services/customer_repository.dart (431 baris)
-04. lib/services/geo_calculation_service.dart (99 baris)
-05. lib/services/native_ftth_engine.dart (96 baris)
-06. lib/services/settings_service.dart (65 baris)
-07. lib/services/stab_pdf_service.dart (1052 baris)
-08. lib/services/stab_storage_service.dart (94 baris)
-09. lib/services/storage_service.dart (197 baris)
+01. lib/services/api_service.dart (773 baris)
+02. lib/services/app_branding_service.dart (253 baris)
+03. lib/services/auth_service.dart (84 baris)
+04. lib/services/customer_repository.dart (437 baris)
+05. lib/services/fcm_service.dart (85 baris)
+06. lib/services/geo_calculation_service.dart (99 baris)
+07. lib/services/native_ftth_engine.dart (96 baris)
+08. lib/services/settings_service.dart (60 baris)
+09. lib/services/stab_pdf_service.dart (1065 baris)
+10. lib/services/stab_storage_service.dart (94 baris)
+11. lib/services/storage_service.dart (195 baris)
 
 ================================================================================
-[01/09] FILE: lib/services/api_service.dart (678 baris)
+[01/11] FILE: lib/services/api_service.dart (773 baris)
 ================================================================================
 
 import 'dart:async';
@@ -33,6 +35,117 @@ class ApiService {
       'https://revisi-project.onrender.com';
   static const String defaultAdminApiKey = 'dev-local-only-key-32chars!';
   static const String _apiKeyPrefKey = 'admin_api_key';
+  static const String _authTokenPrefKey = 'auth_bearer_token';
+
+  static Future<String?> getAuthToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString(_authTokenPrefKey);
+    if (token != null && token.trim().isNotEmpty) {
+      return token.trim();
+    }
+    return null;
+  }
+
+  static Future<void> setAuthToken(String? token) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (token == null || token.trim().isEmpty) {
+      await prefs.remove(_authTokenPrefKey);
+    } else {
+      await prefs.setString(_authTokenPrefKey, token.trim());
+    }
+  }
+
+  /// Login resmi ke backend Go Fiber (POST /api/auth/login)
+  static Future<({bool success, String? token, Map<String, dynamic>? user, String? error})>
+      login({
+    required String username,
+    required String password,
+  }) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/login'),
+            headers: _publicHeaders,
+            body: jsonEncode({
+              'username': username.trim(),
+              'password': password.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 && decoded is Map && decoded['success'] == true) {
+        final token = (decoded['token'] ?? '').toString().trim();
+        final userRaw = decoded['user'];
+        if (token.isNotEmpty && userRaw is Map) {
+          await setAuthToken(token);
+          return (
+            success: true,
+            token: token,
+            user: Map<String, dynamic>.from(userRaw),
+            error: null,
+          );
+        }
+      }
+
+      return (
+        success: false,
+        token: null,
+        user: null,
+        error: _extractServerError(response),
+      );
+    } on TimeoutException {
+      return (
+        success: false,
+        token: null,
+        user: null,
+        error: 'Koneksi ke server timeout. Coba lagi.',
+      );
+    } catch (e) {
+      debugPrint('[ApiService] login error: $e');
+      return (
+        success: false,
+        token: null,
+        user: null,
+        error: 'Tidak dapat terhubung ke server.',
+      );
+    }
+  }
+
+  /// Logout dari backend & hapus token lokal
+  static Future<void> logout() async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      await http
+          .post(Uri.parse('$baseUrl/api/auth/logout'), headers: headers)
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
+    await setAuthToken(null);
+  }
+
+  static Future<HeaderMap> _authHeaders() => buildAuthHeaders();
+
+  /// Header autentikasi untuk dipakai oleh ApiService & StorageService.
+  /// Prioritas: Bearer Token hasil login, fallback X-API-Key hanya jika token kosong.
+  static Future<HeaderMap> buildAuthHeaders({bool includeJsonContentType = true}) async {
+    final headers = <String, String>{
+      'Accept': 'application/json',
+    };
+    if (includeJsonContentType) {
+      headers['Content-Type'] = 'application/json';
+    }
+
+    final token = await getAuthToken();
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    } else {
+      final apiKey = await getAdminApiKey();
+      headers['X-API-Key'] = apiKey;
+    }
+    return headers;
+  }
 
   static String _normalizeBaseUrl(String raw) {
     var url = raw.trim().replaceAll(RegExp(r'/+$'), '');
@@ -71,15 +184,6 @@ class ApiService {
   static Future<void> setAdminApiKey(String apiKey) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_apiKeyPrefKey, apiKey.trim());
-  }
-
-  static Future<HeaderMap> _authHeaders() async {
-    final apiKey = await getAdminApiKey();
-    return {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      'X-API-Key': apiKey,
-    };
   }
 
   static HeaderMap get _publicHeaders => const {
@@ -514,15 +618,8 @@ class ApiService {
         'opticalAttenuationDbm': opticalAttenuationDbm,
       };
 
-      if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
+if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
         body['installationPhotoUrl'] = installationPhotoUrl;
-      }
-
-      if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
-        body['installationPhotoUrl'] = installationPhotoUrl;
-        if (installationPhotoUrl.length < 250000) {
-          body['installation_photo_url'] = installationPhotoUrl;
-        }
       }
 
       final encodedId = Uri.encodeComponent(cleanId);
@@ -695,11 +792,271 @@ class ApiService {
 }
 
 ================================================================================
-[02/09] FILE: lib/services/auth_service.dart (91 baris)
+[02/11] FILE: lib/services/app_branding_service.dart (253 baris)
+================================================================================
+
+import 'dart:async';
+import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/constants.dart';
+
+/// Mengelola pengaturan identitas aplikasi (Nama Aplikasi, Logo, Alamat Kantor)
+/// yang dapat diubah oleh role Admin dan tersinkron otomatis ke seluruh perangkat
+/// melalui Cloud Firestore (`app_settings/branding`) + cache lokal.
+class AppBrandingService extends ChangeNotifier {
+  static final AppBrandingService _instance = AppBrandingService._internal();
+  factory AppBrandingService() => _instance;
+  AppBrandingService._internal();
+
+  static const String _collectionName = 'app_settings';
+  static const String _docId = 'branding';
+
+  static const String _keyAppName = 'branding_app_name';
+  static const String _keyOfficeAddress = 'branding_office_address';
+  static const String _keyLogoBase64 = 'branding_logo_base64';
+
+  String _appName = AppConstants.appName;
+  String _officeAddress = '';
+  String? _logoBase64;
+  Uint8List? _logoBytes;
+
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _subscription;
+  bool _initialized = false;
+
+  String get appName =>
+      _appName.trim().isEmpty ? AppConstants.appName : _appName.trim();
+  String get officeAddress => _officeAddress.trim();
+  Uint8List? get logoBytes => _logoBytes;
+  bool get hasCustomLogo => _logoBytes != null && _logoBytes!.isNotEmpty;
+
+  /// Inisialisasi saat startup aplikasi:
+  /// 1. Muat cache lokal secara instan.
+  /// 2. Dengarkan perubahan real-time dari Firestore `app_settings/branding`.
+  Future<void> init() async {
+    if (_initialized) return;
+    _initialized = true;
+
+    await _loadFromLocalCache();
+    _listenToFirestore();
+  }
+
+  Future<void> _loadFromLocalCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cachedName = prefs.getString(_keyAppName);
+      final cachedAddress = prefs.getString(_keyOfficeAddress);
+      final cachedLogo = prefs.getString(_keyLogoBase64);
+
+      if (cachedName != null && cachedName.trim().isNotEmpty) {
+        _appName = cachedName.trim();
+      }
+      if (cachedAddress != null) {
+        _officeAddress = cachedAddress.trim();
+      }
+      _setLogoBase64(cachedLogo);
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[AppBrandingService] Gagal baca cache lokal: $e');
+    }
+  }
+
+  void _listenToFirestore() {
+    try {
+      _subscription?.cancel();
+      _subscription = FirebaseFirestore.instance
+          .collection(_collectionName)
+          .doc(_docId)
+          .snapshots()
+          .listen(
+        (snapshot) {
+          if (!snapshot.exists || snapshot.data() == null) return;
+          final data = snapshot.data()!;
+          final remoteName = (data['appName'] ?? '').toString().trim();
+          final remoteAddress = (data['officeAddress'] ?? '').toString().trim();
+          final remoteLogo = data['logoBase64']?.toString();
+
+          _appName = remoteName.isEmpty ? AppConstants.appName : remoteName;
+          _officeAddress = remoteAddress;
+          _setLogoBase64(remoteLogo);
+          _persistLocalCache();
+          notifyListeners();
+        },
+        onError: (e) {
+          debugPrint('[AppBrandingService] Firestore listener error: $e');
+        },
+      );
+    } catch (e) {
+      debugPrint('[AppBrandingService] Gagal mulai listener Firestore: $e');
+    }
+  }
+
+  void _setLogoBase64(String? b64) {
+    if (b64 == null || b64.trim().isEmpty) {
+      _logoBase64 = null;
+      _logoBytes = null;
+      return;
+    }
+    try {
+      final decoded = base64Decode(b64.trim());
+      if (decoded.isNotEmpty) {
+        _logoBase64 = b64.trim();
+        _logoBytes = decoded;
+      }
+    } catch (_) {
+      _logoBase64 = null;
+      _logoBytes = null;
+    }
+  }
+
+  Future<void> _persistLocalCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_keyAppName, _appName);
+      await prefs.setString(_keyOfficeAddress, _officeAddress);
+      if (_logoBase64 != null && _logoBase64!.isNotEmpty) {
+        await prefs.setString(_keyLogoBase64, _logoBase64!);
+      } else {
+        await prefs.remove(_keyLogoBase64);
+      }
+    } catch (e) {
+      debugPrint('[AppBrandingService] Gagal simpan cache lokal: $e');
+    }
+  }
+
+  /// Kompresi & resize logo (maks 512px) agar selalu ringan disimpan di Firestore.
+  static Uint8List? optimizeLogoBytes(Uint8List rawBytes) {
+    try {
+      final decoded = img.decodeImage(rawBytes);
+      if (decoded == null) return rawBytes;
+      final resized = decoded.width > 512
+          ? img.copyResize(decoded, width: 512)
+          : decoded;
+      return Uint8List.fromList(img.encodePng(resized, level: 6));
+    } catch (_) {
+      return rawBytes;
+    }
+  }
+
+  /// Simpan pengaturan branding baru oleh Admin.
+  /// Mengembalikan `true` jika berhasil tersinkron ke Firestore.
+  Future<bool> saveBranding({
+    required String appName,
+    required String officeAddress,
+    Uint8List? newLogoBytes,
+    bool resetLogoToDefault = false,
+  }) async {
+    final cleanName =
+        appName.trim().isEmpty ? AppConstants.appName : appName.trim();
+    final cleanAddress = officeAddress.trim();
+
+    String? nextLogoBase64 = _logoBase64;
+    if (resetLogoToDefault) {
+      nextLogoBase64 = null;
+    } else if (newLogoBytes != null && newLogoBytes.isNotEmpty) {
+      final optimized = optimizeLogoBytes(newLogoBytes) ?? newLogoBytes;
+      nextLogoBase64 = base64Encode(optimized);
+    }
+
+    _appName = cleanName;
+    _officeAddress = cleanAddress;
+    _setLogoBase64(nextLogoBase64);
+    await _persistLocalCache();
+    notifyListeners();
+
+    try {
+      await FirebaseFirestore.instance
+          .collection(_collectionName)
+          .doc(_docId)
+          .set({
+        'appName': _appName,
+        'officeAddress': _officeAddress,
+        'logoBase64': _logoBase64,
+        'updatedAtIso': DateTime.now().toIso8601String(),
+      }, SetOptions(merge: true));
+      return true;
+    } catch (e) {
+      debugPrint('[AppBrandingService] Gagal simpan ke Firestore: $e');
+      return false;
+    }
+  }
+
+  /// Kembalikan nama aplikasi, alamat kantor, dan logo ke bawaan awal.
+  Future<bool> resetToDefault() {
+    return saveBranding(
+      appName: AppConstants.appName,
+      officeAddress: '',
+      resetLogoToDefault: true,
+    );
+  }
+
+  /// Ambil bytes logo aktif (custom jika ada, atau fallback ke asset default)
+  /// untuk dipakai pada generator PDF STAB.
+  Future<Uint8List?> getLogoBytesForPdf() async {
+    if (_logoBytes != null && _logoBytes!.isNotEmpty) {
+      return _logoBytes;
+    }
+    try {
+      final data = await rootBundle.load('assets/images/logo_mimedia.png');
+      return data.buffer.asUint8List();
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Widget logo dinamis yang otomatis mengikuti perubahan logo dari [AppBrandingService].
+class AppBrandLogo extends StatelessWidget {
+  final double height;
+  final BoxFit fit;
+
+  const AppBrandLogo({
+    super.key,
+    required this.height,
+    this.fit = BoxFit.contain,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final branding = AppBrandingService();
+    return ListenableBuilder(
+      listenable: branding,
+      builder: (context, _) {
+        final bytes = branding.logoBytes;
+        if (bytes != null && bytes.isNotEmpty) {
+          return Image.memory(
+            bytes,
+            height: height,
+            fit: fit,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => Image.asset(
+              'assets/images/logo_mimedia.png',
+              height: height,
+              fit: fit,
+            ),
+          );
+        }
+        return Image.asset(
+          'assets/images/logo_mimedia.png',
+          height: height,
+          fit: fit,
+        );
+      },
+    );
+  }
+}
+
+================================================================================
+[03/11] FILE: lib/services/auth_service.dart (84 baris)
 ================================================================================
 
 import 'package:flutter/foundation.dart';
 import '../models/user_model.dart';
+import 'api_service.dart';
+import 'fcm_service.dart';
 
 class AuthService extends ChangeNotifier {
   static final AuthService _instance = AuthService._internal();
@@ -707,91 +1064,82 @@ class AuthService extends ChangeNotifier {
   AuthService._internal();
 
   UserModel? _currentUser;
+  String? _lastError;
+
   UserModel? get currentUser => _currentUser;
+  String? get lastError => _lastError;
   bool get isAuthenticated => _currentUser != null;
 
-  // Daftar akun resmi internal PT Mitra Media Data
-  static const List<UserModel> registeredUsers = [
-    UserModel(
-      id: 'usr_admin_01',
-      username: 'admin',
-      password: 'admin123',
-      fullName: 'Ahmad Fauzan',
-      role: UserRole.admin,
-      email: 'admin.dispatcher@mitramediadata.com',
-    ),
-    UserModel(
-      id: 'usr_leader_01',
-      username: 'leader',
-      password: 'leader123',
-      fullName: 'Koordinator Lapangan',
-      role: UserRole.leader,
-      email: 'leader.ops@mitramediadata.com',
-    ),
-    UserModel(
-      id: 'usr_tek_01',
-      username: 'tek_alpha',
-      password: 'tek123',
-      fullName: 'Budi Santoso & Doni',
-      role: UserRole.technician,
-      teamName: 'Tim Alpha (Budi & Doni)',
-      email: 'alpha.field@mitramediadata.com',
-    ),
-    UserModel(
-      id: 'usr_tek_02',
-      username: 'tek_beta',
-      password: 'tek123',
-      fullName: 'Agus P. & Rian',
-      role: UserRole.technician,
-      teamName: 'Tim Beta (Agus & Rian)',
-      email: 'beta.field@mitramediadata.com',
-    ),
-    UserModel(
-      id: 'usr_tek_03',
-      username: 'tek_gamma',
-      password: 'tek123',
-      fullName: 'Eko W. & Fajar',
-      role: UserRole.technician,
-      teamName: 'Tim Gamma (Eko & Fajar)',
-      email: 'gamma.field@mitramediadata.com',
-    ),
-  ];
+  UserRole _parseRole(String raw) {
+    switch (raw.trim().toLowerCase()) {
+      case 'admin':
+        return UserRole.admin;
+      case 'leader':
+        return UserRole.leader;
+      case 'technician':
+      default:
+        return UserRole.technician;
+    }
+  }
 
-  /// Login dengan deteksi role otomatis (Admin / Leader / Teknisi)
+  /// Login resmi ke backend Go Fiber (POST /api/auth/login)
   Future<UserModel?> login(
     String username,
     String password, {
     UserRole? expectedRole,
   }) async {
-    await Future.delayed(const Duration(milliseconds: 300));
+    _lastError = null;
+    final result = await ApiService.login(
+      username: username,
+      password: password,
+    );
 
-    final cleanUsername = username.trim().toLowerCase();
-    final cleanPassword = password.trim();
-
-    try {
-      final user = registeredUsers.firstWhere(
-        (u) =>
-            u.username.toLowerCase() == cleanUsername &&
-            u.password == cleanPassword &&
-            (expectedRole == null || u.role == expectedRole),
-      );
-      _currentUser = user;
-      notifyListeners();
-      return user;
-    } catch (_) {
+    if (!result.success || result.user == null) {
+      _lastError = result.error ?? 'ID Pengguna atau kata sandi tidak sesuai.';
       return null;
     }
+
+    final data = result.user!;
+    final role = _parseRole((data['role'] ?? '').toString());
+    if (expectedRole != null && role != expectedRole) {
+      await ApiService.setAuthToken(null);
+      _lastError = 'Akun tidak memiliki akses untuk peran ini.';
+      return null;
+    }
+
+    final team = (data['technicianTeam'] ?? data['teamName'] ?? '')
+        .toString()
+        .trim();
+
+    final user = UserModel(
+      id: (data['id'] ?? '').toString(),
+      username: (data['username'] ?? username.trim()).toString(),
+      password: '',
+      fullName: (data['fullName'] ?? '').toString(),
+      role: role,
+      teamName: team.isNotEmpty ? team : null,
+      email: (data['email'] ?? '').toString(),
+    );
+
+    _currentUser = user;
+    await FcmService.subscribeToRole(user.role.name, user.teamName); 
+    notifyListeners();
+    return user;
   }
 
-  /// Logout akun saat ini
-  void logout() {
+  Future<void> logout() async {
+    // UNSUBSCRIBE DARI SEMUA TOPIC
+    await FcmService.unsubscribeAll(); 
+    
     _currentUser = null;
+    _lastError = null;
     notifyListeners();
+    await ApiService.logout();
   }
 }
 
 ================================================================================
-[03/09] FILE: lib/services/customer_repository.dart (431 baris)
+[04/11] FILE: lib/services/customer_repository.dart (437 baris)
 ================================================================================
 
 import 'dart:async';
@@ -813,6 +1161,7 @@ class CustomerRepository extends ChangeNotifier {
   bool _isLoading = false;
   bool _isLoadingPackages = false;
   String? _lastError;
+  String? _activeTechnicianName;
 
   List<CustomerModel> get allCustomers => List.unmodifiable(_customers);
   List<CustomerModel> get customers => allCustomers;
@@ -858,7 +1207,7 @@ class CustomerRepository extends ChangeNotifier {
     }
   }
 
-/// Admin: Tambah paket baru.
+  /// Admin: Tambah paket baru.
   Future<bool> addPackage({
     required String name,
     required int speedMbps,
@@ -895,7 +1244,7 @@ class CustomerRepository extends ChangeNotifier {
     List<String> features = const [],
     bool isActive = true,
     bool? isPopular,
-    bool isPromo = false,
+    bool? isPromo,
   }) async {
     PackageModel? existing;
     for (final p in _packages) {
@@ -913,7 +1262,7 @@ class CustomerRepository extends ChangeNotifier {
       price: price.round(),
       isActive: isActive,
       isPopular: isPopular ?? existing?.isPopular ?? false,
-      isPromo: isPromo,
+      isPromo: isPromo ?? existing?.isPromo ?? false,
     );
     final success = await ApiService.updatePackage(pkg);
     if (success) await fetchPackages();
@@ -938,41 +1287,36 @@ class CustomerRepository extends ChangeNotifier {
     return success;
   }
 
-  /// Admin: Ganti paket pelanggan berdasarkan nama paket.
-  /// Harga diambil otomatis dari daftar paket yang sudah dimuat.
+  /// Admin: Ganti paket pelanggan berdasarkan ID paket.
   Future<bool> updateCustomerPackage(
-  String customerId,
-  String newPackageId,
-) async {
-  CustomerModel? customer;
-
-  for (final c in _customers) {
-    if (c.id == customerId) {
-      customer = c;
-      break;
+    String customerId,
+    String newPackageId,
+  ) async {
+    CustomerModel? customer;
+    for (final c in _customers) {
+      if (c.id == customerId) {
+        customer = c;
+        break;
+      }
     }
-  }
+    if (customer == null) return false;
 
-  if (customer == null) return false;
+    if (_packages.isEmpty) await fetchPackages();
 
-  if (_packages.isEmpty) await fetchPackages();
-
-  PackageModel? pkg;
-
-  for (final p in _packages) {
-    if (p.id == newPackageId) {
-      pkg = p;
-      break;
+    PackageModel? pkg;
+    for (final p in _packages) {
+      if (p.id == newPackageId) {
+        pkg = p;
+        break;
+      }
     }
+    if (pkg == null) return false;
+
+    return changeCustomerPackage(
+      customer: customer,
+      newPackageId: pkg.id,
+    );
   }
-
-  if (pkg == null) return false;
-
-  return changeCustomerPackage(
-    customer: customer,
-    newPackageId: pkg.id,
-  );
-}
 
   /// Leader: Assign teknisi & jadwal (alias dari [scheduleAndAssignTechnician]).
   Future<bool> assignTechnician({
@@ -992,6 +1336,7 @@ class CustomerRepository extends ChangeNotifier {
   }
 
   Future<void> fetchAllCustomers() async {
+    _activeTechnicianName = null;
     _isLoading = true;
     notifyListeners();
 
@@ -1012,22 +1357,25 @@ class CustomerRepository extends ChangeNotifier {
   }
 
   Future<void> fetchJobsForTechnician(String technicianName) async {
+    _activeTechnicianName = technicianName;
+    _isLoading = true;
+    notifyListeners();
+
     try {
       final jobs = await ApiService.fetchJobsForTechnician(technicianName);
-      if (jobs.isNotEmpty) {
-        _customers
-          ..clear()
-          ..addAll(jobs);
-        notifyListeners();
-        debugPrint(
-          '[CustomerRepository] Loaded ${jobs.length} jobs for $technicianName',
-        );
-      } else {
-        await fetchAllCustomers();
-      }
+      _customers
+        ..clear()
+        ..addAll(jobs);
+      _lastError = null;
+      debugPrint(
+        '[CustomerRepository] Loaded ${jobs.length} jobs for $technicianName',
+      );
     } catch (e) {
+      _lastError = e.toString().replaceFirst('Exception: ', '');
       debugPrint('[CustomerRepository] Gagal fetch jobs: $e');
-      await fetchAllCustomers();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
   }
 
@@ -1055,18 +1403,16 @@ class CustomerRepository extends ChangeNotifier {
 
   List<CustomerModel> getJobsForTechnician(String technicianName) {
     final target = technicianName.trim().toLowerCase();
-    return _customers
-        .where((c) {
-          final isValidStatus = c.status == CustomerStatus.dijadwalkan ||
-              c.status == CustomerStatus.progresInstalasi ||
-              c.status == CustomerStatus.menungguVerifikasi ||
-              c.status == CustomerStatus.selesai;
-          if (!isValidStatus || c.assignedTechnician == null) return false;
+    return _customers.where((c) {
+      final isValidStatus = c.status == CustomerStatus.dijadwalkan ||
+          c.status == CustomerStatus.progresInstalasi ||
+          c.status == CustomerStatus.menungguVerifikasi ||
+          c.status == CustomerStatus.selesai;
+      if (!isValidStatus || c.assignedTechnician == null) return false;
 
-          final assigned = c.assignedTechnician!.trim().toLowerCase();
-          return assigned.contains(target) || target.contains(assigned);
-        })
-        .toList();
+      final assigned = c.assignedTechnician!.trim().toLowerCase();
+      return assigned.contains(target) || target.contains(assigned);
+    }).toList();
   }
 
   CustomerModel? findByCodeOrPhone(String query) {
@@ -1085,41 +1431,41 @@ class CustomerRepository extends ChangeNotifier {
   // ==================== WORKFLOW METHODS (PANGGIL API) ====================
 
   /// Admin: Ganti paket pelanggan kapan saja sebelum lunas tanpa mengubah status lain
-Future<bool> changeCustomerPackage({
-  required CustomerModel customer,
-  required String newPackageId,
-}) async {
-  return verifyPackageAndPayment(
-    customerId: customer.id,
-    isPackageVerified: customer.isPackageVerified,
-    paymentStatus: customer.paymentStatus,
-    paymentMethod: customer.paymentMethod,
-    updatedPackageId: newPackageId,
-  );
-}
-
-  /// Admin: Approve pendaftaran awal ATAU update status pembayaran di tahap akhir
- Future<bool> verifyPackageAndPayment({
-  required String customerId,
-  required bool isPackageVerified,
-  required PaymentStatus paymentStatus,
-  String? updatedPackageId,
-  String? paymentMethod,
-}) async {
-  final success = await ApiService.verifyPayment(
-    customerId: customerId,
-    paymentStatus: paymentStatus.name,
-    isPackageVerified: isPackageVerified,
-    paymentMethod: paymentMethod,
-    updatedPackageId: updatedPackageId,
-  );
-
-  if (success) {
-    await fetchAllCustomers();
+  Future<bool> changeCustomerPackage({
+    required CustomerModel customer,
+    required String newPackageId,
+  }) async {
+    return verifyPackageAndPayment(
+      customerId: customer.id,
+      isPackageVerified: customer.isPackageVerified,
+      paymentStatus: customer.paymentStatus,
+      paymentMethod: customer.paymentMethod,
+      updatedPackageId: newPackageId,
+    );
   }
 
-  return success;
-}
+  /// Admin: Approve pendaftaran awal ATAU update status pembayaran di tahap akhir
+  Future<bool> verifyPackageAndPayment({
+    required String customerId,
+    required bool isPackageVerified,
+    required PaymentStatus paymentStatus,
+    String? updatedPackageId,
+    String? paymentMethod,
+  }) async {
+    final success = await ApiService.verifyPayment(
+      customerId: customerId,
+      paymentStatus: paymentStatus.name,
+      isPackageVerified: isPackageVerified,
+      paymentMethod: paymentMethod,
+      updatedPackageId: updatedPackageId,
+    );
+
+    if (success) {
+      await fetchAllCustomers();
+    }
+
+    return success;
+  }
 
   /// Leader: Jadwalkan & assign teknisi (tanpa perlu menunggu lunas)
   Future<bool> scheduleAndAssignTechnician({
@@ -1146,11 +1492,19 @@ Future<bool> changeCustomerPackage({
     return success;
   }
 
+  Future<void> _refreshAfterTechnicianAction() async {
+    if (_activeTechnicianName != null && _activeTechnicianName!.isNotEmpty) {
+      await fetchJobsForTechnician(_activeTechnicianName!);
+    } else {
+      await fetchAllCustomers();
+    }
+  }
+
   /// Teknisi: Mulai instalasi
   Future<bool> startInstallation(String customerId) async {
     final success = await ApiService.startInstallation(customerId);
     if (success) {
-      await fetchAllCustomers();
+      await _refreshAfterTechnicianAction();
     }
     return success;
   }
@@ -1180,7 +1534,7 @@ Future<bool> changeCustomerPackage({
 
     if (result.success) {
       _lastError = null;
-      await fetchAllCustomers();
+      await _refreshAfterTechnicianAction();
     } else {
       _lastError = result.error;
     }
@@ -1227,7 +1581,97 @@ Future<bool> changeCustomerPackage({
 }
 
 ================================================================================
-[04/09] FILE: lib/services/geo_calculation_service.dart (99 baris)
+[05/11] FILE: lib/services/fcm_service.dart (85 baris)
+================================================================================
+
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+class FcmService {
+  static final FirebaseMessaging _messaging = FirebaseMessaging.instance;
+  static final FlutterLocalNotificationsPlugin _localNotifications =
+      FlutterLocalNotificationsPlugin();
+
+  static Future<void> initialize() async {
+    await _messaging.requestPermission(alert: true, badge: true, sound: true);
+
+    const AndroidInitializationSettings androidSettings =
+        AndroidInitializationSettings('@mipmap/ic_launcher');
+    const DarwinInitializationSettings iosSettings = DarwinInitializationSettings();
+    
+    await _localNotifications.initialize(
+      const InitializationSettings(android: androidSettings, iOS: iosSettings),
+      onDidReceiveNotificationResponse: (details) {
+        // TODO: Handle navigasi ke layar detail customer jika payload berisi customerId
+      },
+    );
+
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      _showLocalNotification(message);
+    });
+    
+    FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+      _handleNotificationTap(message);
+    });
+    
+    RemoteMessage? initialMessage = await _messaging.getInitialMessage();
+    if (initialMessage != null) {
+      _handleNotificationTap(initialMessage);
+    }
+  }
+
+  static Future<void> _showLocalNotification(RemoteMessage message) async {
+    RemoteNotification? notification = message.notification;
+    if (notification != null) {
+      _localNotifications.show(
+        notification.hashCode,
+        notification.title,
+        notification.body,
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'mimedia_ops_channel', 'Operasional Mi-Media',
+            channelDescription: 'Notifikasi tugas dan pendaftaran',
+            importance: Importance.max, priority: Priority.high,
+          ),
+          iOS: DarwinNotificationDetails(),
+        ),
+        payload: message.data['customerId'],
+      );
+    }
+  }
+
+  static void _handleNotificationTap(RemoteMessage message) {
+    print('Notifikasi di-tap dengan customerId: ${message.data['customerId']}');
+  }
+
+  static Future<void> subscribeToRole(String role, String? teamName) async {
+    await _messaging.subscribeToTopic('role-$role');
+    if (role == 'technician' && teamName != null) {
+      String teamTopic = _getTeamTopic(teamName);
+      await _messaging.subscribeToTopic(teamTopic);
+    }
+  }
+
+  static Future<void> unsubscribeAll() async {
+    await _messaging.unsubscribeFromTopic('role-admin');
+    await _messaging.unsubscribeFromTopic('role-leader');
+    await _messaging.unsubscribeFromTopic('role-technician');
+    await _messaging.unsubscribeFromTopic('team-alpha');
+    await _messaging.unsubscribeFromTopic('team-beta');
+    await _messaging.unsubscribeFromTopic('team-gamma');
+  }
+
+  static String _getTeamTopic(String teamName) {
+    String lower = teamName.toLowerCase();
+    if (lower.contains('alpha')) return 'team-alpha';
+    if (lower.contains('beta')) return 'team-beta';
+    if (lower.contains('gamma')) return 'team-gamma';
+    return 'role-technician';
+  }
+}
+
+================================================================================
+[06/11] FILE: lib/services/geo_calculation_service.dart (99 baris)
 ================================================================================
 
 import 'dart:math';
@@ -1331,7 +1775,7 @@ class GeoCalculationService {
 }
 
 ================================================================================
-[05/09] FILE: lib/services/native_ftth_engine.dart (96 baris)
+[07/11] FILE: lib/services/native_ftth_engine.dart (96 baris)
 ================================================================================
 
 import 'dart:ffi';
@@ -1423,16 +1867,16 @@ class NativeFtthEngine {
     return odpPowerDbm - (distanceKm * 0.35) - (spliceCount * 0.15) - 0.5;
   }
 
-  bool isAttenuationAcceptable(double attenuationDbm) {
+bool isAttenuationAcceptable(double attenuationDbm) {
     if (_isAcceptable != null) {
       return _isAcceptable!(attenuationDbm) == 1;
     }
-    return attenuationDbm >= -25.0 && attenuationDbm <= -14.0;
+    return attenuationDbm >= -25.5 && attenuationDbm <= -14.0;
   }
 }
 
 ================================================================================
-[06/09] FILE: lib/services/settings_service.dart (65 baris)
+[08/11] FILE: lib/services/settings_service.dart (60 baris)
 ================================================================================
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1471,13 +1915,8 @@ class SettingsService {
   }
 
   /// Simpan URL backend baru
-  Future<void> setApiBaseUrl(String url) async {
-    // Bersihkan URL (trim, hapus slash di akhir)
-    String cleanUrl = url.trim();
-    if (cleanUrl.endsWith('/')) {
-      cleanUrl = cleanUrl.substring(0, cleanUrl.length - 1);
-    }
-
+Future<void> setApiBaseUrl(String url) async {
+    final cleanUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyApiBaseUrl, cleanUrl);
     _cachedUrl = cleanUrl;
@@ -1502,15 +1941,15 @@ class SettingsService {
 }
 
 ================================================================================
-[07/09] FILE: lib/services/stab_pdf_service.dart (1052 baris)
+[09/11] FILE: lib/services/stab_pdf_service.dart (1065 baris)
 ================================================================================
 
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../models/customer_model.dart';
+import 'app_branding_service.dart';
 
 /// Item baris pada tabel III. BERITA PEMASANGAN ALAT
 class StabEquipmentItem {
@@ -1792,10 +2231,13 @@ class StabPdfService {
       author: 'PT. Mitra Media Data',
     );
 
+    final branding = AppBrandingService();
     pw.MemoryImage? logoImage;
     try {
-      final bytes = await rootBundle.load('assets/images/logo_mimedia.png');
-      logoImage = pw.MemoryImage(bytes.buffer.asUint8List());
+      final bytes = await branding.getLogoBytesForPdf();
+      if (bytes != null && bytes.isNotEmpty) {
+        logoImage = pw.MemoryImage(bytes);
+      }
     } catch (_) {
       logoImage = null;
     }
@@ -1955,6 +2397,16 @@ class StabPdfService {
                 'www.mmd.co.id',
                 style: const pw.TextStyle(fontSize: 6.8, color: _textMuted),
               ),
+              if (AppBrandingService().officeAddress.isNotEmpty)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(top: 1.5),
+                  child: pw.Text(
+                    AppBrandingService().officeAddress,
+                    textAlign: pw.TextAlign.right,
+                    maxLines: 2,
+                    style: const pw.TextStyle(fontSize: 6.0, color: _textMuted),
+                  ),
+                ),
             ],
           ),
         ),
@@ -2559,7 +3011,7 @@ class StabPdfService {
 }
 
 ================================================================================
-[08/09] FILE: lib/services/stab_storage_service.dart (94 baris)
+[10/11] FILE: lib/services/stab_storage_service.dart (94 baris)
 ================================================================================
 
 import 'dart:convert';
@@ -2658,7 +3110,7 @@ class StabStorageService {
 }
 
 ================================================================================
-[09/09] FILE: lib/services/storage_service.dart (197 baris)
+[11/11] FILE: lib/services/storage_service.dart (195 baris)
 ================================================================================
 
 import 'dart:convert';
@@ -2669,7 +3121,6 @@ import 'package:http_parser/http_parser.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'api_service.dart';
-import 'settings_service.dart';
 
 class StorageService {
   /// Upload foto instalasi ke backend Go Fiber.
@@ -2689,9 +3140,10 @@ class StorageService {
     XFile photo,
     String customerId,
   ) async {
-    final rawUrl = await SettingsService().getApiBaseUrl();
-    final baseUrl = _normalizeBaseUrl(rawUrl);
-    final apiKey = await ApiService.getAdminApiKey();
+final baseUrl = await ApiService.getPublicBaseUrl();
+    final authHeaders = await ApiService.buildAuthHeaders(
+      includeJsonContentType: false,
+    );
 
     final file = File(photo.path);
 
@@ -2707,10 +3159,8 @@ class StorageService {
 
     final uri = Uri.parse('$baseUrl/api/uploads/installation-photo');
 
-    final request = http.MultipartRequest('POST', uri);
-
-    request.headers['X-API-Key'] = apiKey;
-    request.headers['Accept'] = 'application/json';
+final request = http.MultipartRequest('POST', uri);
+    request.headers.addAll(authHeaders);
 
     request.files.add(
       await http.MultipartFile.fromPath(
@@ -2801,9 +3251,10 @@ class StorageService {
   /// Upload gambar brosur/poster promo ke backend Go Fiber.
   /// Endpoint: POST /api/uploads/poster
   static Future<String> uploadPromoPoster(XFile photo) async {
-    final rawUrl = await SettingsService().getApiBaseUrl();
-    final baseUrl = _normalizeBaseUrl(rawUrl);
-    final apiKey = await ApiService.getAdminApiKey();
+final baseUrl = await ApiService.getPublicBaseUrl();
+    final authHeaders = await ApiService.buildAuthHeaders(
+      includeJsonContentType: false,
+    );
 
     final file = File(photo.path);
     if (!await file.exists()) {
@@ -2816,10 +3267,9 @@ class StorageService {
       throw Exception('Ukuran gambar brosur terlalu besar. Maksimal 5 MB.');
     }
 
-    final uri = Uri.parse('$baseUrl/api/uploads/poster');
+final uri = Uri.parse('$baseUrl/api/uploads/poster');
     final request = http.MultipartRequest('POST', uri);
-    request.headers['X-API-Key'] = apiKey;
-    request.headers['Accept'] = 'application/json';
+    request.headers.addAll(authHeaders);
 
     request.files.add(
       await http.MultipartFile.fromPath(
@@ -2858,4 +3308,3 @@ class StorageService {
     throw Exception(errorMessage);
   }
 }
-

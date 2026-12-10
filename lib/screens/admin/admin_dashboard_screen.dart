@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/customer_model.dart';
 import '../../services/app_branding_service.dart';
@@ -93,13 +93,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }).toList();
   }
 
-  Future<void> _contactCustomer(CustomerModel customer) async {
+Future<void> _contactCustomer(CustomerModel customer) async {
     String digits = customer.phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
     if (digits.startsWith('0')) {
       digits = '62${digits.substring(1)}';
     }
     final message = Uri.encodeComponent(
-      'Halo ${customer.fullName}, kami dari Admin PT. Mitra Media Data ingin mengonfirmasi pendaftaran paket ${customer.selectedPackage} Anda.',
+      'Halo ${customer.fullName}, kami dari Admin ${AppBrandingService().appName} ingin mengonfirmasi pendaftaran paket ${customer.selectedPackage} Anda.',
     );
     final waUri = Uri.parse('https://wa.me/$digits?text=$message');
     final telUri = Uri.parse('tel:${customer.phoneNumber}');
@@ -237,7 +237,7 @@ String selectedPkgId = customer.selectedPackageId;
                         child: ListView.separated(
                           shrinkWrap: true,
                           itemCount: activePackages.length,
-                          separatorBuilder: (_, __) =>
+                          separatorBuilder: (_, _) =>
                               const SizedBox(height: 8),
 itemBuilder: (_, index) {
                             final pkg = activePackages[index];
@@ -629,7 +629,7 @@ final ok = await _repository
                       ),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String>(
-                        value: selectedMethod,
+                        initialValue: selectedMethod,
                         isExpanded: true,
                         items: paymentMethods
                             .map(
@@ -705,7 +705,7 @@ final ok = await _repository
                         child: ListView.separated(
                           shrinkWrap: true,
                           itemCount: activePackages.length,
-                          separatorBuilder: (_, __) =>
+                          separatorBuilder: (_, _) =>
                               const SizedBox(height: 8),
                           itemBuilder: (_, index) {
                             final pkg = activePackages[index];
@@ -1011,7 +1011,7 @@ final ok = await _repository
                       child: ListView.separated(
                         shrinkWrap: true,
                         itemCount: activePackages.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (_, index) {
                           final pkg = activePackages[index];
                           final isSelected = selectedPkgName == pkg.name;
@@ -1480,7 +1480,7 @@ final ok = await _repository
                         controller: _chipScrollController,
                         scrollDirection: Axis.horizontal,
                         itemCount: _statusTabs.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 6),
+                        separatorBuilder: (_, _) => const SizedBox(width: 6),
                         itemBuilder: (_, index) {
                           final st = _statusTabs[index];
                           return _buildFilterChip(
@@ -1567,7 +1567,7 @@ final ok = await _repository
                         key: PageStorageKey<String>(storageKey),
                         padding: const EdgeInsets.all(16),
                         itemCount: pageList.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 12),
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
                         itemBuilder: (_, index) =>
                             _buildCustomerCard(pageList[index]),
                       ),

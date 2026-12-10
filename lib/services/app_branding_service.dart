@@ -1,15 +1,31 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/constants.dart';
 
-/// Mengelola pengaturan identitas aplikasi (Nama Aplikasi, Logo, Alamat Kantor)
-/// yang dapat diubah oleh role Admin dan tersinkron otomatis ke seluruh perangkat
-/// melalui Cloud Firestore (`app_settings/branding`) + cache lokal.
+/// Model preset ikon & nama aplikasi di Home Screen Android (sesuai AndroidManifest.xml).
+class LauncherIconPreset {
+  final String id;
+  final String label;
+  final String subtitle;
+
+  const LauncherIconPreset({
+    required this.id,
+    required this.label,
+    required this.subtitle,
+  });
+}
+
+/// Mengelola pengaturan identitas aplikasi (Nama Aplikasi, Logo, Alamat Kantor,
+/// serta Preset Ikon & Nama Home Screen Android) yang dapat diubah oleh role Admin
+/// dan tersinkron otomatis ke seluruh perangkat melalui Cloud Firestore
+/// (`app_settings/branding`) + cache lokal.
 class AppBrandingService extends ChangeNotifier {
   static final AppBrandingService _instance = AppBrandingService._internal();
   factory AppBrandingService() => _instance;
@@ -21,13 +37,38 @@ class AppBrandingService extends ChangeNotifier {
   static const String _keyAppName = 'branding_app_name';
   static const String _keyOfficeAddress = 'branding_office_address';
   static const String _keyLogoBase64 = 'branding_logo_base64';
+  static const String _keyLauncherPreset = 'branding_launcher_preset';
+
+  static const MethodChannel _launcherChannel = MethodChannel(
+    'com.example.flutter_aplikasi/launcher_icon',
+  );
+
+  /// Daftar preset yang terdaftar di AndroidManifest.xml & MainActivity.kt
+  static const List<LauncherIconPreset> launcherPresets = [
+    LauncherIconPreset(
+      id: 'default',
+      label: 'Mi-Media Management',
+      subtitle: 'Ikon & nama bawaan aplikasi',
+    ),
+    LauncherIconPreset(
+      id: 'alt1',
+      label: 'Mi-Media Ops',
+      subtitle: 'Preset alternatif 1 (ic_launcher_alt1)',
+    ),
+    LauncherIconPreset(
+      id: 'alt2',
+      label: 'MMD Field',
+      subtitle: 'Preset alternatif 2 (ic_launcher_alt2)',
+    ),
+  ];
 
   String _appName = AppConstants.appName;
   String _officeAddress = '';
   String? _logoBase64;
   Uint8List? _logoBytes;
+  String _launcherPreset = 'default';
 
-  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _subscription;
+StreamSubscription? _subscription;
   bool _initialized = false;
 
   String get appName =>
@@ -35,6 +76,13 @@ class AppBrandingService extends ChangeNotifier {
   String get officeAddress => _officeAddress.trim();
   Uint8List? get logoBytes => _logoBytes;
   bool get hasCustomLogo => _logoBytes != null && _logoBytes!.isNotEmpty;
+  String get launcherPreset => _launcherPreset;
+
+  String _normalizePreset(String? raw) {
+    final clean = (raw ?? '').trim().toLowerCase();
+    final exists = launcherPresets.any((p) => p.id == clean);
+    return exists ? clean : 'default';
+  }
 
   /// Inisialisasi saat startup aplikasi:
   /// 1. Muat cache lokal secara instan.
@@ -53,6 +101,7 @@ class AppBrandingService extends ChangeNotifier {
       final cachedName = prefs.getString(_keyAppName);
       final cachedAddress = prefs.getString(_keyOfficeAddress);
       final cachedLogo = prefs.getString(_keyLogoBase64);
+      final cachedPreset = prefs.getString(_keyLauncherPreset);
 
       if (cachedName != null && cachedName.trim().isNotEmpty) {
         _appName = cachedName.trim();
@@ -60,6 +109,7 @@ class AppBrandingService extends ChangeNotifier {
       if (cachedAddress != null) {
         _officeAddress = cachedAddress.trim();
       }
+      _launcherPreset = _normalizePreset(cachedPreset);
       _setLogoBase64(cachedLogo);
       notifyListeners();
     } catch (e) {
@@ -81,12 +131,22 @@ class AppBrandingService extends ChangeNotifier {
           final remoteName = (data['appName'] ?? '').toString().trim();
           final remoteAddress = (data['officeAddress'] ?? '').toString().trim();
           final remoteLogo = data['logoBase64']?.toString();
+          final remotePreset = _normalizePreset(
+            data['launcherPreset']?.toString(),
+          );
+
+          final bool presetChanged = remotePreset != _launcherPreset;
 
           _appName = remoteName.isEmpty ? AppConstants.appName : remoteName;
           _officeAddress = remoteAddress;
+          _launcherPreset = remotePreset;
           _setLogoBase64(remoteLogo);
           _persistLocalCache();
           notifyListeners();
+
+          if (presetChanged) {
+            _applyLauncherPresetNative(_launcherPreset);
+          }
         },
         onError: (e) {
           debugPrint('[AppBrandingService] Firestore listener error: $e');
@@ -120,6 +180,7 @@ class AppBrandingService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_keyAppName, _appName);
       await prefs.setString(_keyOfficeAddress, _officeAddress);
+      await prefs.setString(_keyLauncherPreset, _launcherPreset);
       if (_logoBase64 != null && _logoBase64!.isNotEmpty) {
         await prefs.setString(_keyLogoBase64, _logoBase64!);
       } else {
@@ -130,15 +191,35 @@ class AppBrandingService extends ChangeNotifier {
     }
   }
 
-  /// Kompresi & resize logo (maks 512px) agar selalu ringan disimpan di Firestore.
+  /// Menerapkan preset ikon & nama Home Screen ke Android via MethodChannel.
+  Future<void> _applyLauncherPresetNative(String preset) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _launcherChannel.invokeMethod('setLauncherPreset', {
+        'preset': _normalizePreset(preset),
+      });
+    } catch (e) {
+      debugPrint('[AppBrandingService] Gagal ubah ikon launcher Android: $e');
+    }
+  }
+
+  /// Kompresi & resize logo (maks 384px) agar selalu ringan dan aman di bawah batas 1 MB Firestore.
   static Uint8List? optimizeLogoBytes(Uint8List rawBytes) {
     try {
       final decoded = img.decodeImage(rawBytes);
       if (decoded == null) return rawBytes;
-      final resized = decoded.width > 512
-          ? img.copyResize(decoded, width: 512)
+
+      final resized = decoded.width > 384
+          ? img.copyResize(decoded, width: 384)
           : decoded;
-      return Uint8List.fromList(img.encodePng(resized, level: 6));
+
+      final pngBytes = Uint8List.fromList(img.encodePng(resized, level: 6));
+      if (pngBytes.lengthInBytes <= 450 * 1024) {
+        return pngBytes;
+      }
+
+      // Fallback ke JPEG kualitas 85 jika PNG masih terlalu besar (> 450 KB)
+      return Uint8List.fromList(img.encodeJpg(resized, quality: 85));
     } catch (_) {
       return rawBytes;
     }
@@ -151,10 +232,14 @@ class AppBrandingService extends ChangeNotifier {
     required String officeAddress,
     Uint8List? newLogoBytes,
     bool resetLogoToDefault = false,
+    String? launcherPreset,
   }) async {
     final cleanName =
         appName.trim().isEmpty ? AppConstants.appName : appName.trim();
     final cleanAddress = officeAddress.trim();
+    final nextPreset = launcherPreset != null
+        ? _normalizePreset(launcherPreset)
+        : _launcherPreset;
 
     String? nextLogoBase64 = _logoBase64;
     if (resetLogoToDefault) {
@@ -164,11 +249,18 @@ class AppBrandingService extends ChangeNotifier {
       nextLogoBase64 = base64Encode(optimized);
     }
 
+    final bool shouldApplyNative = nextPreset != _launcherPreset;
+
     _appName = cleanName;
     _officeAddress = cleanAddress;
+    _launcherPreset = nextPreset;
     _setLogoBase64(nextLogoBase64);
     await _persistLocalCache();
     notifyListeners();
+
+    if (shouldApplyNative) {
+      await _applyLauncherPresetNative(_launcherPreset);
+    }
 
     try {
       await FirebaseFirestore.instance
@@ -178,6 +270,7 @@ class AppBrandingService extends ChangeNotifier {
         'appName': _appName,
         'officeAddress': _officeAddress,
         'logoBase64': _logoBase64,
+        'launcherPreset': _launcherPreset,
         'updatedAtIso': DateTime.now().toIso8601String(),
       }, SetOptions(merge: true));
       return true;
@@ -187,12 +280,13 @@ class AppBrandingService extends ChangeNotifier {
     }
   }
 
-  /// Kembalikan nama aplikasi, alamat kantor, dan logo ke bawaan awal.
+  /// Kembalikan nama aplikasi, alamat kantor, logo, dan preset launcher ke bawaan awal.
   Future<bool> resetToDefault() {
     return saveBranding(
       appName: AppConstants.appName,
       officeAddress: '',
       resetLogoToDefault: true,
+      launcherPreset: 'default',
     );
   }
 

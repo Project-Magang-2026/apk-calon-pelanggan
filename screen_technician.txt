@@ -1,16 +1,16 @@
 ================================================================================
 DAFTAR ISI KODE LENGKAP: lib/screens/technician/ (2 file)
 ================================================================================
-01. lib/screens/technician/smart_quality_check_sheet.dart (838 baris)
-02. lib/screens/technician/technician_dashboard_screen.dart (1009 baris)
+01. lib/screens/technician/smart_quality_check_sheet.dart (851 baris)
+02. lib/screens/technician/technician_dashboard_screen.dart (1004 baris)
 
 ================================================================================
-[01/02] FILE: lib/screens/technician/smart_quality_check_sheet.dart (838 baris)
+[01/02] FILE: lib/screens/technician/smart_quality_check_sheet.dart (851 baris)
 ================================================================================
 
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../models/customer_model.dart';
@@ -77,15 +77,21 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
       _attenuationValue! >= -25.5 &&
       _attenuationValue! <= -14.0;
 
-  bool get _hasNewPhoto => _pickedPhoto != null;
+bool get _hasNewPhoto => _pickedPhoto != null;
+
+  bool get _hasSnModem => _snController.text.trim().isNotEmpty;
 
   bool get _hasOdpPort {
     final odpPort = _odpPortController.text.trim();
-    return odpPort.isNotEmpty && odpPort != '-';
+    return odpPort.length >= 3 && odpPort.length <= 80 && odpPort != '-';
   }
 
   bool get _canSubmit =>
-      _isAcceptable && _hasOdpPort && _hasNewPhoto && !_isSubmitting;
+      _isAcceptable &&
+      _hasSnModem &&
+      _hasOdpPort &&
+      _hasNewPhoto &&
+      !_isSubmitting;
 
   void _onAttenuationChanged(String value) {
     final parsed = double.tryParse(value.trim().replaceAll(',', '.'));
@@ -183,14 +189,14 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
       return;
     }
 
-    final odpPort = _odpPortController.text.trim();
+final odpPort = _odpPortController.text.trim();
 
-    if (odpPort.isEmpty || odpPort == '-') {
+    if (odpPort.length < 3 || odpPort.length > 80 || odpPort == '-') {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: AppConstants.statusWarning,
           content: Text(
-            'ODP / Port wajib diisi. Contoh: ODP-MMD-PST-01 / Port 3',
+            'ODP / Port tidak valid (3–80 karakter). Contoh: ODP-MMD-PST-01 / Port 3',
           ),
         ),
       );
@@ -306,14 +312,16 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
         ? AppConstants.statusSuccess
         : AppConstants.brandRed;
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 12,
-        bottom: bottomInset + 20,
-      ),
-      child: SingleChildScrollView(
+return PopScope(
+      canPop: !_isSubmitting,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 12,
+          bottom: bottomInset + 20,
+        ),
+        child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -557,9 +565,10 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
               ),
             ),
             const SizedBox(height: 6),
-            TextField(
+TextField(
               controller: _snController,
               enabled: !_isSubmitting,
+              onChanged: (_) => setState(() {}),
               textCapitalization: TextCapitalization.characters,
               style: const TextStyle(
                 fontSize: 14,
@@ -587,9 +596,10 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
               ),
             ),
             const SizedBox(height: 6),
-            TextField(
+TextField(
               controller: _odpPortController,
               enabled: !_isSubmitting,
+              onChanged: (_) => setState(() {}),
               style: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
@@ -810,13 +820,15 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                             : Icons.lock_outline_rounded,
                         size: 18,
                       ),
-                label: Text(
+label: Text(
                   _isSubmitting
                       ? 'Memproses...'
                       : !_isAcceptable
                       ? 'Isi Redaman Sesuai Standar'
+                      : !_hasSnModem
+                      ? 'Isi SN Modem Dahulu'
                       : !_hasOdpPort
-                      ? 'Isi ODP / Port Dahulu'
+                      ? 'Isi ODP / Port (Min. 3 Karakter)'
                       : !_hasNewPhoto
                       ? 'Lampirkan Foto Bukti Dahulu'
                       : (widget.customer.needsRevision
@@ -836,24 +848,26 @@ class _SmartQualityCheckSheetState extends State<SmartQualityCheckSheet> {
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppConstants.textSecondary,
-                  ),
+                ),
                 ),
               ),
             ],
           ],
         ),
       ),
-    );
+      ),
+    ); // <-- kurang satu penutup untuk PopScope
   }
 }
 
 ================================================================================
-[02/02] FILE: lib/screens/technician/technician_dashboard_screen.dart (1009 baris)
+[02/02] FILE: lib/screens/technician/technician_dashboard_screen.dart (1004 baris)
 ================================================================================
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/customer_model.dart';
+import '../../services/app_branding_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
@@ -1063,7 +1077,11 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
       animation: _repository,
       builder: (context, _) {
         final jobs = _repository.getJobsForTechnician(widget.technicianName);
-        final newScheduledJobs = jobs.where((j) => !j.needsRevision).toList()
+        bool isRevisionJob(CustomerModel j) =>
+            j.needsRevision && j.status == CustomerStatus.progresInstalasi;
+
+        final revisionJobs = jobs.where(isRevisionJob).toList();
+        final newScheduledJobs = jobs.where((j) => !isRevisionJob(j)).toList()
           ..sort((a, b) {
             int order(CustomerStatus s) {
               switch (s) {
@@ -1083,14 +1101,6 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
             return order(a.status).compareTo(order(b.status));
           });
 
-        final revisionJobs = jobs
-            .where(
-              (j) =>
-                  j.needsRevision &&
-                  j.status == CustomerStatus.progresInstalasi,
-            )
-            .toList();
-
         final activeJobs = jobs
             .where((j) => j.status != CustomerStatus.selesai)
             .length;
@@ -1101,11 +1111,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
             titleSpacing: 16,
             title: Row(
               children: [
-                Image.asset(
-                  'assets/images/logo_mimedia.png',
-                  height: 30,
-                  fit: BoxFit.contain,
-                ),
+                const AppBrandLogo(height: 30),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -1446,7 +1452,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
         key: PageStorageKey<String>(storageKey),
         padding: const EdgeInsets.all(16),
         itemCount: jobList.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) => _buildJobCard(jobList[index]),
       ),
     );
@@ -1844,8 +1850,10 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
           ),
           const SizedBox(width: 6),
           Flexible(
-            child: Text(
-              'Selesai • ${job.opticalAttenuationDbm ?? 0} dBm',
+child: Text(
+              job.opticalAttenuationDbm != null
+                  ? 'Selesai • ${job.opticalAttenuationDbm} dBm'
+                  : 'Selesai',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppStyle.tabularNumber.copyWith(
@@ -1860,4 +1868,3 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
     );
   }
 }
-

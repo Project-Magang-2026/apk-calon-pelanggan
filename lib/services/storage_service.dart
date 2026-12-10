@@ -6,7 +6,6 @@ import 'package:http_parser/http_parser.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'api_service.dart';
-import 'settings_service.dart';
 
 class StorageService {
   /// Upload foto instalasi ke backend Go Fiber.

@@ -279,13 +279,13 @@ class StabPdfService {
   static const PdfColor _textMuted = PdfColor.fromInt(0xFF4A4A4A);
   static const PdfColor _borderDark = PdfColor.fromInt(0xFF222222);
 
-  static Future<Uint8List> generatePdf(StabFormData data) async {
+static Future<Uint8List> generatePdf(StabFormData data) async {
+    final branding = AppBrandingService();
     final doc = pw.Document(
       title: 'STAB - ${data.namaPelanggan}',
-      author: 'PT. Mitra Media Data',
+      author: branding.appName,
     );
 
-    final branding = AppBrandingService();
     pw.MemoryImage? logoImage;
     try {
       final bytes = await branding.getLogoBytesForPdf();
@@ -368,10 +368,11 @@ class StabPdfService {
   }
 
   static pw.Widget _buildHeader(pw.MemoryImage? logoImage) {
+    final branding = AppBrandingService();
     return pw.Row(
       crossAxisAlignment: pw.CrossAxisAlignment.center,
       children: [
-        // Kiri: Logo Mi-MEDIA
+        // Kiri: Logo Aplikasi
         pw.Expanded(
           flex: 3,
           child: logoImage != null
@@ -380,9 +381,9 @@ class StabPdfService {
                   child: pw.Image(logoImage, height: 38, fit: pw.BoxFit.contain),
                 )
               : pw.Text(
-                  'Mi-MEDIA',
+                  branding.appName,
                   style: pw.TextStyle(
-                    fontSize: 16,
+                    fontSize: 14,
                     fontWeight: pw.FontWeight.bold,
                     color: _navyPrimary,
                   ),
@@ -431,7 +432,8 @@ class StabPdfService {
             crossAxisAlignment: pw.CrossAxisAlignment.end,
             children: [
               pw.Text(
-                'PT. MITRA MEDIA DATA',
+                branding.appName.toUpperCase(),
+                textAlign: pw.TextAlign.right,
                 style: pw.TextStyle(
                   fontSize: 7.5,
                   fontWeight: pw.FontWeight.bold,
@@ -451,11 +453,11 @@ class StabPdfService {
                 'www.mmd.co.id',
                 style: const pw.TextStyle(fontSize: 6.8, color: _textMuted),
               ),
-              if (AppBrandingService().officeAddress.isNotEmpty)
+              if (branding.officeAddress.isNotEmpty)
                 pw.Padding(
                   padding: const pw.EdgeInsets.only(top: 1.5),
                   child: pw.Text(
-                    AppBrandingService().officeAddress,
+                    branding.officeAddress,
                     textAlign: pw.TextAlign.right,
                     maxLines: 2,
                     style: const pw.TextStyle(fontSize: 6.0, color: _textMuted),
@@ -756,9 +758,9 @@ class StabPdfService {
           textAlign: pw.TextAlign.justify,
           style: const pw.TextStyle(fontSize: 7.8, color: _textDark, lineSpacing: 1.2),
         ),
-        pw.SizedBox(height: 4),
+pw.SizedBox(height: 4),
         pw.Text(
-          'Adapun sebagai Klien Aktif akan mendapatkan Hak dan Kewajiban dari PT. Mitra Media Data sebagai berikut :',
+          'Adapun sebagai Klien Aktif akan mendapatkan Hak dan Kewajiban dari ${AppBrandingService().appName} sebagai berikut :',
           style: const pw.TextStyle(fontSize: 7.8, color: _textDark),
         ),
         pw.SizedBox(height: 2),
@@ -817,11 +819,11 @@ class StabPdfService {
           style: const pw.TextStyle(fontSize: 7.8, color: _textDark, lineSpacing: 1.2),
         ),
         pw.SizedBox(height: 12),
-        pw.Row(
+pw.Row(
           mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
           children: [
             _buildSignatureBox(
-              title: 'PT. Mitra Media Data',
+              title: AppBrandingService().appName,
               signerName: companySignName,
               signatureBytes: data.companySignatureBytes,
             ),

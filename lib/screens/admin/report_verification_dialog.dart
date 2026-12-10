@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../models/customer_model.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
@@ -65,7 +65,7 @@ Widget _buildPhotoPreview(String? photoPath) {
             height: 170,
             width: double.infinity,
             fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => _photoErrorBox(),
+            errorBuilder: (_, _, _) => _photoErrorBox(),
           ),
         );
       } catch (_) {
@@ -85,14 +85,14 @@ Widget _buildPhotoPreview(String? photoPath) {
               height: 170,
               width: double.infinity,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _photoErrorBox(),
+              errorBuilder: (_, _, _) => _photoErrorBox(),
             )
           : Image.file(
               File(photoPath),
               height: 170,
               width: double.infinity,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _photoErrorBox(),
+              errorBuilder: (_, _, _) => _photoErrorBox(),
             ),
     );
   }

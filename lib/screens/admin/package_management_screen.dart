@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../models/package_model.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
@@ -686,7 +686,7 @@ class _PackageManagementScreenState extends State<PackageManagementScreen> {
                   child: ListView.separated(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
                     itemCount: packages.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
                     itemBuilder: (_, index) {
                       final pkg = packages[index];
                       return Container(

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/customer_model.dart';
 import '../../services/app_branding_service.dart';
@@ -110,13 +110,13 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
     }
   }
 
-  Future<void> _contactCustomer(CustomerModel job) async {
+Future<void> _contactCustomer(CustomerModel job) async {
     String digits = job.phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
     if (digits.startsWith('0')) {
       digits = '62${digits.substring(1)}';
     }
     final message = Uri.encodeComponent(
-      'Halo ${job.fullName}, kami dari tim teknisi PT Mitra Media Data sedang menuju lokasi pemasangan internet Anda.',
+      'Halo ${job.fullName}, kami dari tim teknisi ${AppBrandingService().appName} sedang menuju lokasi pemasangan internet Anda.',
     );
     final waUri = Uri.parse('https://wa.me/$digits?text=$message');
     final telUri = Uri.parse('tel:${job.phoneNumber}');
@@ -586,7 +586,7 @@ class _TechnicianDashboardScreenState extends State<TechnicianDashboardScreen> {
         key: PageStorageKey<String>(storageKey),
         padding: const EdgeInsets.all(16),
         itemCount: jobList.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) => _buildJobCard(jobList[index]),
       ),
     );

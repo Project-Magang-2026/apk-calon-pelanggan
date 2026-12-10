@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../models/poster_model.dart';
 import '../../services/api_service.dart';
@@ -267,7 +267,7 @@ class _PosterManagementScreenState extends State<PosterManagementScreen> {
               child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
             );
           },
-          errorBuilder: (_, __, ___) => Container(
+          errorBuilder: (_, _, _) => Container(
             height: 200,
             alignment: Alignment.center,
             child: const Text(

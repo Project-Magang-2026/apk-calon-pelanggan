@@ -1,9 +1,10 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 import '../../models/customer_model.dart';
+import '../../services/app_branding_service.dart';
 import '../../services/stab_pdf_service.dart';
 import '../../services/stab_storage_service.dart';
 import '../../utils/constants.dart';
@@ -226,13 +227,13 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
     }
   }
 
-  Future<void> _openSignaturePad({required bool isCompany}) async {
+Future<void> _openSignaturePad({required bool isCompany}) async {
     final result = await showDialog<Uint8List>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _SignaturePadDialog(
         title: isCompany
-            ? 'TTD Digital PT. Mitra Media Data'
+            ? 'TTD Digital ${AppBrandingService().appName}'
             : 'TTD Digital Pelanggan',
       ),
     );
@@ -556,12 +557,12 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            Row(
+Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: _buildSignatureSlotCard(
-                    label: 'PT. Mitra Media Data',
+                    label: AppBrandingService().appName,
                     signatureBytes: _companySignatureBytes,
                     readOnly: true,
                     emptyLabel: 'Menunggu TTD Admin',
@@ -904,12 +905,13 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
         const SizedBox(height: 14),
 
         // PENGESAHAN & TTD DIGITAL (2 KOLOM)
+// PENGESAHAN & TTD DIGITAL (2 KOLOM)
         _buildSectionCard(
           title: 'PENGESAHAN & TANDA TANGAN DIGITAL',
           children: [
             _buildTextField(
               _companySignerController,
-              'Nama Perwakilan PT. Mitra Media Data (Opsional)',
+              'Nama Perwakilan ${AppBrandingService().appName} (Opsional)',
               hint: 'Kosongkan jika ingin ditulis tangan saat tanda tangan',
             ),
             const Text(
@@ -922,7 +924,7 @@ class _StabDocumentScreenState extends State<StabDocumentScreen> {
               children: [
                 Expanded(
                   child: _buildSignatureSlotCard(
-                    label: 'PT. Mitra Media Data',
+                    label: AppBrandingService().appName,
                     signatureBytes: _companySignatureBytes,
                     readOnly: _companySignatureBytes != null &&
                         _companySignatureBytes!.isNotEmpty,

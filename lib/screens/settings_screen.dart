@@ -1,5 +1,5 @@
 import 'dart:typed_data';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import '../services/app_branding_service.dart';
@@ -26,8 +26,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late TextEditingController _appNameController;
   late TextEditingController _officeAddressController;
 
-  Uint8List? _pendingLogoBytes;
+Uint8List? _pendingLogoBytes;
   bool _pendingResetLogo = false;
+  String _selectedLauncherPreset = 'default';
   bool _isSavingBranding = false;
 
   bool _isTesting = false;
@@ -41,6 +42,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _appNameController = TextEditingController(text: _branding.appName);
     _officeAddressController =
         TextEditingController(text: _branding.officeAddress);
+    _selectedLauncherPreset = _branding.launcherPreset;
   }
 
   @override
@@ -77,7 +79,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _saveBranding() async {
+Future<void> _saveBranding() async {
     if (_isSavingBranding) return;
     setState(() => _isSavingBranding = true);
     try {
@@ -86,11 +88,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         officeAddress: _officeAddressController.text,
         newLogoBytes: _pendingLogoBytes,
         resetLogoToDefault: _pendingResetLogo,
+        launcherPreset: _selectedLauncherPreset,
       );
       if (!mounted) return;
       setState(() {
         _pendingLogoBytes = null;
         _pendingResetLogo = false;
+        _selectedLauncherPreset = _branding.launcherPreset;
         _appNameController.text = _branding.appName;
         _officeAddressController.text = _branding.officeAddress;
       });
@@ -113,7 +117,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _resetBrandingToDefault() async {
+Future<void> _resetBrandingToDefault() async {
     if (_isSavingBranding) return;
     setState(() => _isSavingBranding = true);
     try {
@@ -122,6 +126,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       setState(() {
         _pendingLogoBytes = null;
         _pendingResetLogo = false;
+        _selectedLauncherPreset = _branding.launcherPreset;
         _appNameController.text = _branding.appName;
         _officeAddressController.text = _branding.officeAddress;
       });
@@ -526,6 +531,7 @@ final response = await http
                         const SizedBox(height: 12),
 
                         // Alamat Kantor
+// Alamat Kantor
                         TextField(
                           controller: _officeAddressController,
                           maxLines: 2,
@@ -539,6 +545,112 @@ final response = await http
                           ),
                         ),
                         const SizedBox(height: 16),
+
+                        // Preset Ikon & Nama Home Screen Android
+                        const Text(
+                          'Ikon & Nama Home Screen (Android)',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppConstants.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Perubahan ikon Home Screen akan memperbarui tampilan launcher Android secara otomatis.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppConstants.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        ...AppBrandingService.launcherPresets.map((preset) {
+                          final bool selected =
+                              _selectedLauncherPreset == preset.id;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(
+                                AppStyle.radiusControl,
+                              ),
+                              onTap: _isSavingBranding
+                                  ? null
+                                  : () => setState(
+                                        () =>
+                                            _selectedLauncherPreset = preset.id,
+                                      ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? AppConstants.brandNavySoft
+                                      : AppConstants.surfaceSecondary,
+                                  borderRadius: BorderRadius.circular(
+                                    AppStyle.radiusControl,
+                                  ),
+                                  border: Border.all(
+                                    color: selected
+                                        ? AppConstants.brandNavy
+                                        : AppConstants.hairlineBorder,
+                                    width: selected ? 1.4 : 1.0,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.apps_rounded,
+                                      size: 18,
+                                      color: selected
+                                          ? AppConstants.brandNavy
+                                          : AppConstants.textSecondary,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            preset.label,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: selected
+                                                  ? AppConstants.brandNavy
+                                                  : AppConstants.textPrimary,
+                                            ),
+                                          ),
+                                          Text(
+                                            preset.subtitle,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: AppConstants.textSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(
+                                      selected
+                                          ? Icons.radio_button_checked_rounded
+                                          : Icons.radio_button_off_rounded,
+                                      size: 19,
+                                      color: selected
+                                          ? AppConstants.brandNavy
+                                          : AppConstants.textTertiary,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                        const SizedBox(height: 8),
+
+                        // Tombol Reset & Simpan Identitas
 
                         // Tombol Reset & Simpan Identitas
                         Row(
@@ -608,14 +720,17 @@ final response = await http
                     ),
                   ),
                 ),
-                ListenableBuilder(
+ListenableBuilder(
                   listenable: _branding,
                   builder: (context, _) {
                     return Container(
                       decoration: AppStyle.card(),
                       child: Column(
                         children: [
-                          _buildInfoRow('Aplikasi', _branding.appName),
+                          _buildInfoRow(
+                            'Aplikasi / Perusahaan',
+                            _branding.appName,
+                          ),
                           const Divider(height: 1, indent: 16),
                           if (_branding.officeAddress.isNotEmpty) ...[
                             _buildInfoRow(
@@ -624,8 +739,6 @@ final response = await http
                             ),
                             const Divider(height: 1, indent: 16),
                           ],
-                          _buildInfoRow('Perusahaan', AppConstants.companyName),
-                          const Divider(height: 1, indent: 16),
                           _buildInfoRow('Versi Aplikasi', '1.0.0'),
                           const Divider(height: 1, indent: 16),
                           _buildInfoRow('Sinkronisasi', 'Auto-Refresh Aktif'),

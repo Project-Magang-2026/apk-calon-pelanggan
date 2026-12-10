@@ -47,6 +47,8 @@ dependencies:
   flutter_local_notifications: ^17.2.1
   printing: ^5.15.1
   
+  material_ui: any
+  image: any
 dev_dependencies:
   flutter_test:
     sdk: flutter
