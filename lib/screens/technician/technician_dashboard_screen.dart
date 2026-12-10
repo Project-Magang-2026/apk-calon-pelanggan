@@ -6,6 +6,7 @@ import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
 import '../admin/stab_document_screen.dart';
+import '../auth/change_password_dialog.dart';
 import '../auth/login_screen.dart';
 import 'smart_quality_check_sheet.dart';
 
@@ -289,6 +290,15 @@ Future<void> _contactCustomer(CustomerModel job) async {
               ],
             ),
             actions: [
+              IconButton(
+                tooltip: 'Ganti Kata Sandi',
+                icon: const Icon(
+                  Icons.lock_reset_rounded,
+                  size: 20,
+                  color: AppConstants.textSecondary,
+                ),
+                onPressed: () => ChangePasswordDialog.show(context),
+              ),
               IconButton(
                 tooltip: 'Muat Ulang',
                 icon: const Icon(

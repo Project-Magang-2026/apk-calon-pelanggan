@@ -6,6 +6,7 @@ import '../admin/admin_dashboard_screen.dart';
 import '../leader/leader_dashboard_screen.dart';
 import '../settings_screen.dart';
 import '../technician/technician_dashboard_screen.dart';
+import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -314,6 +315,37 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                     )
                                   : const Text('Masuk'),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 44,
+                            child: OutlinedButton.icon(
+                              onPressed: _isLoading
+                                  ? null
+                                  : () async {
+                                      final registeredUsername =
+                                          await Navigator.push<String>(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const RegisterScreen(),
+                                        ),
+                                      );
+                                      if (registeredUsername != null &&
+                                          registeredUsername.isNotEmpty &&
+                                          mounted) {
+                                        _usernameController.text =
+                                            registeredUsername;
+                                        _passwordController.clear();
+                                      }
+                                    },
+                              icon: const Icon(
+                                Icons.person_add_alt_1_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('Daftar Akun Baru'),
                             ),
                           ),
                         ],

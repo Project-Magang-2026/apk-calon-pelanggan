@@ -218,7 +218,15 @@ class CustomerRepository extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final jobs = await ApiService.fetchJobsForTechnician(technicianName);
+      // Ambil semua pelanggan terlebih dahulu agar penugasan multi-teknisi
+      // (format "Teknisi A, Teknisi B") tetap terbaca di setiap HP teknisi.
+      List<CustomerModel> jobs;
+      try {
+        final allCustomers = await ApiService.fetchAllCustomers();
+        jobs = _filterJobsForTechnician(allCustomers, technicianName);
+      } catch (_) {
+        jobs = await ApiService.fetchJobsForTechnician(technicianName);
+      }
       _customers
         ..clear()
         ..addAll(jobs);
@@ -258,16 +266,37 @@ class CustomerRepository extends ChangeNotifier {
   }
 
   List<CustomerModel> getJobsForTechnician(String technicianName) {
+    return _filterJobsForTechnician(_customers, technicianName);
+  }
+
+  List<CustomerModel> _filterJobsForTechnician(
+    List<CustomerModel> source,
+    String technicianName,
+  ) {
     final target = technicianName.trim().toLowerCase();
-    return _customers.where((c) {
+    if (target.isEmpty) return [];
+
+    return source.where((c) {
       final isValidStatus = c.status == CustomerStatus.dijadwalkan ||
           c.status == CustomerStatus.progresInstalasi ||
           c.status == CustomerStatus.menungguVerifikasi ||
           c.status == CustomerStatus.selesai;
       if (!isValidStatus || c.assignedTechnician == null) return false;
 
-      final assigned = c.assignedTechnician!.trim().toLowerCase();
-      return assigned.contains(target) || target.contains(assigned);
+      final assignedRaw = c.assignedTechnician!.trim().toLowerCase();
+      if (assignedRaw.isEmpty) return false;
+
+      final parts = assignedRaw
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty);
+
+      for (final part in parts) {
+        if (part == target || part.contains(target) || target.contains(part)) {
+          return true;
+        }
+      }
+      return assignedRaw.contains(target);
     }).toList();
   }
 

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../models/customer_model.dart';
+import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
 
@@ -13,11 +14,10 @@ class AssignTechnicianDialog extends StatefulWidget {
 }
 
 class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
-  final List<String> _teams = const [
-    'Tim Alpha (Budi & Doni)',
-    'Tim Beta (Agus & Rian)',
-    'Tim Gamma (Eko & Fajar)',
-  ];
+  List<String> _availableTechnicians = List<String>.from(
+    AuthService.defaultTechnicianTeams,
+  );
+  bool _isLoadingTechnicians = true;
 
   final List<String> _timeSlots = const [
     '08:00 - 10:00',
@@ -26,7 +26,7 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
     '15:00 - 17:00',
   ];
 
-  late String _selectedTeam;
+  final Set<String> _selectedTechnicians = {};
   late DateTime _selectedDate;
   late String _selectedSlot;
   late TextEditingController _notesController;
@@ -35,10 +35,18 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
   @override
   void initState() {
     super.initState();
-    _selectedTeam = (widget.customer.assignedTechnician != null &&
-            _teams.contains(widget.customer.assignedTechnician))
-        ? widget.customer.assignedTechnician!
-        : _teams.first;
+    final existingRaw = (widget.customer.assignedTechnician ?? '').trim();
+    if (existingRaw.isNotEmpty) {
+      for (final part in existingRaw.split(',')) {
+        final name = part.trim();
+        if (name.isNotEmpty) {
+          _selectedTechnicians.add(name);
+          if (!_availableTechnicians.contains(name)) {
+            _availableTechnicians.insert(0, name);
+          }
+        }
+      }
+    }
     _selectedDate = widget.customer.scheduledDate ?? DateTime.now();
     _selectedSlot = (widget.customer.scheduledTimeSlot != null &&
             _timeSlots.contains(widget.customer.scheduledTimeSlot))
@@ -47,6 +55,27 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
     _notesController = TextEditingController(
       text: widget.customer.adminNotes ?? '',
     );
+    _loadRegisteredTechnicians();
+  }
+
+  Future<void> _loadRegisteredTechnicians() async {
+    final fetched = await AuthService.fetchAvailableTechnicians();
+    if (!mounted) return;
+    setState(() {
+      final merged = <String>[];
+      final seen = <String>{};
+      for (final name in [...fetched, ..._selectedTechnicians]) {
+        final clean = name.trim();
+        if (clean.isNotEmpty && seen.add(clean.toLowerCase())) {
+          merged.add(clean);
+        }
+      }
+      _availableTechnicians = merged;
+      if (_selectedTechnicians.isEmpty && _availableTechnicians.isNotEmpty) {
+        _selectedTechnicians.add(_availableTechnicians.first);
+      }
+      _isLoadingTechnicians = false;
+    });
   }
 
   @override
@@ -88,11 +117,22 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
   }
 
   Future<void> _submitSchedule() async {
+    if (_selectedTechnicians.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppConstants.brandRed,
+          content: Text('Pilih minimal 1 teknisi untuk diterjunkan ke lokasi.'),
+        ),
+      );
+      return;
+    }
+
+    final combinedTechnicians = _selectedTechnicians.join(', ');
     setState(() => _isSaving = true);
 
     final ok = await CustomerRepository().assignTechnician(
       customerId: widget.customer.id,
-      technicianName: _selectedTeam,
+      technicianName: combinedTechnicians,
       scheduledDate: _selectedDate,
       timeSlot: _selectedSlot,
       adminNotes: _notesController.text.trim(),
@@ -107,7 +147,7 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
         SnackBar(
           backgroundColor: AppConstants.statusSuccess,
           content: Text(
-            'Jadwal ${widget.customer.fullName} ditugaskan ke $_selectedTeam.',
+            'Jadwal ${widget.customer.fullName} ditugaskan ke $combinedTechnicians.',
           ),
         ),
       );
@@ -203,25 +243,66 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
             ),
             const SizedBox(height: 18),
 
-            // 1. Pilih Tim Teknisi
-            const Text(
-              'Tim Teknisi Lapangan',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppConstants.textPrimary,
-              ),
+            // 1. Pilih Teknisi Lapangan (Multi-Select bebas sesuai kebutuhan Leader)
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Teknisi Lapangan (Bisa Pilih Lebih dari 1)',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppConstants.textPrimary,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _selectedTechnicians.isNotEmpty
+                        ? AppConstants.brandNavySoft
+                        : AppConstants.surfaceSecondary,
+                    borderRadius: BorderRadius.circular(AppStyle.radiusPill),
+                  ),
+                  child: Text(
+                    '${_selectedTechnicians.length} dipilih',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: _selectedTechnicians.isNotEmpty
+                          ? AppConstants.brandNavy
+                          : AppConstants.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 8),
-            ..._teams.map((team) {
-              final bool selected = _selectedTeam == team;
+            if (_isLoadingTechnicians)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: LinearProgressIndicator(minHeight: 2),
+              ),
+            ..._availableTechnicians.map((tech) {
+              final bool selected = _selectedTechnicians.contains(tech);
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(AppStyle.radiusControl),
                   onTap: _isSaving
                       ? null
-                      : () => setState(() => _selectedTeam = team),
+                      : () {
+                          setState(() {
+                            if (selected) {
+                              _selectedTechnicians.remove(tech);
+                            } else {
+                              _selectedTechnicians.add(tech);
+                            }
+                          });
+                        },
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
@@ -252,7 +333,7 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            team,
+                            tech,
                             style: TextStyle(
                               fontSize: 13.5,
                               fontWeight:
@@ -265,9 +346,9 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
                         ),
                         Icon(
                           selected
-                              ? Icons.check_circle_rounded
-                              : Icons.radio_button_off_rounded,
-                          size: 19,
+                              ? Icons.check_box_rounded
+                              : Icons.check_box_outline_blank_rounded,
+                          size: 20,
                           color: selected
                               ? AppConstants.brandNavy
                               : AppConstants.textTertiary,

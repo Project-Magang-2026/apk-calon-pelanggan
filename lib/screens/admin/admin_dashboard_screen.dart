@@ -5,11 +5,13 @@ import '../../services/app_branding_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
+import '../auth/change_password_dialog.dart';
 import '../auth/login_screen.dart';
 import '../settings_screen.dart';
 import 'package_management_screen.dart';
 import 'poster_management_screen.dart';
 import 'stab_document_screen.dart';
+import 'user_management_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -1322,6 +1324,13 @@ final ok = await _repository
                         builder: (_) => const PosterManagementScreen(),
                       ),
                     );
+                  } else if (value == 'users') {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const UserManagementScreen(),
+                      ),
+                    );
                   }
                 },
                 itemBuilder: (_) => const [
@@ -1365,7 +1374,36 @@ final ok = await _repository
                       ],
                     ),
                   ),
+                  PopupMenuItem(
+                    value: 'users',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.manage_accounts_outlined,
+                          size: 18,
+                          color: AppConstants.brandNavy,
+                        ),
+                        SizedBox(width: 10),
+                        Text(
+                          'Kelola Akun User',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
+              ),
+              IconButton(
+                tooltip: 'Ganti Kata Sandi',
+                icon: const Icon(
+                  Icons.lock_reset_rounded,
+                  size: 20,
+                  color: AppConstants.textSecondary,
+                ),
+                onPressed: () => ChangePasswordDialog.show(context),
               ),
               IconButton(
                 tooltip: 'Pengaturan Aplikasi & Server',

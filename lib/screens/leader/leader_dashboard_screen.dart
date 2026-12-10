@@ -5,6 +5,7 @@ import '../../services/app_branding_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
+import '../auth/change_password_dialog.dart';
 import '../auth/login_screen.dart';
 import 'assign_technician_dialog.dart';
 import 'verify_installation_dialog.dart';
@@ -193,6 +194,15 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
               ],
             ),
             actions: [
+              IconButton(
+                tooltip: 'Ganti Kata Sandi',
+                icon: const Icon(
+                  Icons.lock_reset_rounded,
+                  size: 20,
+                  color: AppConstants.textSecondary,
+                ),
+                onPressed: () => ChangePasswordDialog.show(context),
+              ),
               IconButton(
                 tooltip: 'Muat Ulang',
                 icon: const Icon(
