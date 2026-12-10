@@ -1,0 +1,1275 @@
+﻿================================================================================
+FILE: lib/screens/leader/assign_technician_dialog.dart
+================================================================================
+import 'package:material_ui/material_ui.dart';
+import '../../models/customer_model.dart';
+import '../../services/auth_service.dart';
+import '../../services/customer_repository.dart';
+import '../../utils/constants.dart';
+
+class AssignTechnicianDialog extends StatefulWidget {
+  final CustomerModel customer;
+
+  const AssignTechnicianDialog({super.key, required this.customer});
+
+  @override
+  State<AssignTechnicianDialog> createState() => _AssignTechnicianDialogState();
+}
+
+class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
+  List<String> _availableTechnicians = List<String>.from(
+    AuthService.defaultTechnicianTeams,
+  );
+  bool _isLoadingTechnicians = true;
+
+  final List<String> _timeSlots = const [
+    '08:00 - 10:00',
+    '10:00 - 12:00',
+    '13:00 - 15:00',
+    '15:00 - 17:00',
+  ];
+
+  final Set<String> _selectedTechnicians = {};
+  late DateTime _selectedDate;
+  late String _selectedSlot;
+  late TextEditingController _notesController;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final existingRaw = (widget.customer.assignedTechnician ?? '').trim();
+    if (existingRaw.isNotEmpty) {
+      for (final part in existingRaw.split(',')) {
+        final name = part.trim();
+        if (name.isNotEmpty) {
+          _selectedTechnicians.add(name);
+          if (!_availableTechnicians.contains(name)) {
+            _availableTechnicians.insert(0, name);
+          }
+        }
+      }
+    }
+    _selectedDate = widget.customer.scheduledDate ?? DateTime.now();
+    _selectedSlot = (widget.customer.scheduledTimeSlot != null &&
+            _timeSlots.contains(widget.customer.scheduledTimeSlot))
+        ? widget.customer.scheduledTimeSlot!
+        : _timeSlots.first;
+    _notesController = TextEditingController(
+      text: widget.customer.adminNotes ?? '',
+    );
+    _loadRegisteredTechnicians();
+  }
+
+  Future<void> _loadRegisteredTechnicians() async {
+    final fetched = await AuthService.fetchAvailableTechnicians();
+    if (!mounted) return;
+    setState(() {
+      final merged = <String>[];
+      final seen = <String>{};
+      for (final name in [...fetched, ..._selectedTechnicians]) {
+        final clean = name.trim();
+        if (clean.isNotEmpty && seen.add(clean.toLowerCase())) {
+          merged.add(clean);
+        }
+      }
+      _availableTechnicians = merged;
+      if (_selectedTechnicians.isEmpty && _availableTechnicians.isNotEmpty) {
+        _selectedTechnicians.add(_availableTechnicians.first);
+      }
+      _isLoadingTechnicians = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  String _formatDate(DateTime d) {
+    const months = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+    ];
+    return '${d.day} ${months[d.month - 1]} ${d.year}';
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      lastDate: DateTime.now().add(const Duration(days: 60)),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppConstants.brandNavy,
+              onPrimary: Colors.white,
+              onSurface: AppConstants.textPrimary,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked != null) {
+      setState(() => _selectedDate = picked);
+    }
+  }
+
+  Future<void> _submitSchedule() async {
+    if (_selectedTechnicians.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppConstants.brandRed,
+          content: Text('Pilih minimal 1 teknisi untuk diterjunkan ke lokasi.'),
+        ),
+      );
+      return;
+    }
+
+    final combinedTechnicians = _selectedTechnicians.join(', ');
+    setState(() => _isSaving = true);
+
+    final ok = await CustomerRepository().assignTechnician(
+      customerId: widget.customer.id,
+      technicianName: combinedTechnicians,
+      scheduledDate: _selectedDate,
+      timeSlot: _selectedSlot,
+      adminNotes: _notesController.text.trim(),
+    );
+
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+
+    if (ok) {
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppConstants.statusSuccess,
+          content: Text(
+            'Jadwal ${widget.customer.fullName} ditugaskan ke $combinedTechnicians.',
+          ),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppConstants.brandRed,
+          content: Text('Gagal menyimpan jadwal instalasi. Coba lagi.'),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 12,
+        bottom: bottomInset + 24,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Drag Handle
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: AppConstants.hairlineBorderStrong,
+                  borderRadius: BorderRadius.circular(AppStyle.radiusPill),
+                ),
+              ),
+            ),
+
+            // Header
+            Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppConstants.brandNavySoft,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(
+                    Icons.event_available_rounded,
+                    color: AppConstants.brandNavy,
+                    size: 21,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Penjadwalan Teknisi',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                          color: AppConstants.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        '${widget.customer.fullName} • ${widget.customer.selectedPackage}',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppConstants.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: _isSaving ? null : () => Navigator.pop(context),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    size: 20,
+                    color: AppConstants.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+
+            // 1. Pilih Teknisi Lapangan (Multi-Select bebas sesuai kebutuhan Leader)
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Teknisi Lapangan (Bisa Pilih Lebih dari 1)',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppConstants.textPrimary,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _selectedTechnicians.isNotEmpty
+                        ? AppConstants.brandNavySoft
+                        : AppConstants.surfaceSecondary,
+                    borderRadius: BorderRadius.circular(AppStyle.radiusPill),
+                  ),
+                  child: Text(
+                    '${_selectedTechnicians.length} dipilih',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: _selectedTechnicians.isNotEmpty
+                          ? AppConstants.brandNavy
+                          : AppConstants.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (_isLoadingTechnicians)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: LinearProgressIndicator(minHeight: 2),
+              ),
+            ..._availableTechnicians.map((tech) {
+              final bool selected = _selectedTechnicians.contains(tech);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+                  onTap: _isSaving
+                      ? null
+                      : () {
+                          setState(() {
+                            if (selected) {
+                              _selectedTechnicians.remove(tech);
+                            } else {
+                              _selectedTechnicians.add(tech);
+                            }
+                          });
+                        },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppConstants.brandNavySoft
+                          : AppConstants.surfaceSecondary,
+                      borderRadius:
+                          BorderRadius.circular(AppStyle.radiusControl),
+                      border: Border.all(
+                        color: selected
+                            ? AppConstants.brandNavy
+                            : AppConstants.hairlineBorder,
+                        width: selected ? 1.4 : 1.0,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.engineering_outlined,
+                          size: 18,
+                          color: selected
+                              ? AppConstants.brandNavy
+                              : AppConstants.textSecondary,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            tech,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight:
+                                  selected ? FontWeight.w600 : FontWeight.w500,
+                              color: selected
+                                  ? AppConstants.brandNavy
+                                  : AppConstants.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          selected
+                              ? Icons.check_box_rounded
+                              : Icons.check_box_outline_blank_rounded,
+                          size: 20,
+                          color: selected
+                              ? AppConstants.brandNavy
+                              : AppConstants.textTertiary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+            const SizedBox(height: 10),
+
+            // 2. Tanggal Instalasi
+            const Text(
+              'Tanggal Pemasangan',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            InkWell(
+              borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+              onTap: _isSaving ? null : _pickDate,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 13,
+                ),
+                decoration: AppStyle.groupedWell(),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.calendar_today_outlined,
+                      size: 18,
+                      color: AppConstants.brandNavy,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _formatDate(_selectedDate),
+                        style: AppStyle.tabularNumber.copyWith(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppConstants.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const Text(
+                      'Ubah',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppConstants.brandNavy,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // 3. Slot Waktu
+            const Text(
+              'Sesi Waktu Kunjungan',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _timeSlots.map((slot) {
+                final bool selected = _selectedSlot == slot;
+                return GestureDetector(
+                  onTap: _isSaving
+                      ? null
+                      : () => setState(() => _selectedSlot = slot),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppConstants.brandNavy
+                          : AppConstants.surfaceSecondary,
+                      borderRadius:
+                          BorderRadius.circular(AppStyle.radiusControl),
+                      border: Border.all(
+                        color: selected
+                            ? AppConstants.brandNavy
+                            : AppConstants.hairlineBorder,
+                      ),
+                    ),
+                    child: Text(
+                      slot,
+                      style: AppStyle.tabularNumber.copyWith(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color:
+                            selected ? Colors.white : AppConstants.textPrimary,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 14),
+
+            // 4. Catatan Leader untuk Teknisi
+            const Text(
+              'Catatan Teknis / ODP (Opsional)',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppConstants.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _notesController,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                hintText: 'Contoh: Tarik dari ODP-CKD-04 Port 3, rumah pagar hitam',
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            // Tombol Simpan Jadwal
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                onPressed: _isSaving ? null : _submitSchedule,
+                icon: _isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.check_rounded, size: 19),
+                label: Text(
+                  _isSaving ? 'Menyimpan Jadwal...' : 'Tetapkan Jadwal Teknisi',
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+================================================================================
+FILE: lib/screens/leader/leader_dashboard_screen.dart
+================================================================================
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../models/customer_model.dart';
+import '../../services/app_branding_service.dart';
+import '../../services/auth_service.dart';
+import '../../services/customer_repository.dart';
+import '../../utils/constants.dart';
+import '../auth/change_password_dialog.dart';
+import '../auth/login_screen.dart';
+import 'assign_technician_dialog.dart';
+import 'verify_installation_dialog.dart';
+
+class LeaderDashboardScreen extends StatefulWidget {
+  const LeaderDashboardScreen({super.key});
+
+  @override
+  State<LeaderDashboardScreen> createState() => _LeaderDashboardScreenState();
+}
+
+class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
+  final CustomerRepository _repository = CustomerRepository();
+  final AuthService _authService = AuthService();
+  late final PageController _pageController;
+  int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+    _repository.fetchCustomers();
+    _repository.startAutoRefresh();
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    _repository.stopAutoRefresh();
+    super.dispose();
+  }
+
+  void _onSegmentSelected(int index) {
+    if (_currentIndex == index) return;
+    setState(() => _currentIndex = index);
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  String _formatSchedule(CustomerModel c) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+    ];
+    final date = c.scheduledDate;
+    final slot = c.scheduledTimeSlot;
+    final dateStr = date != null
+        ? '${date.day} ${months[date.month - 1]} ${date.year}'
+        : null;
+
+    if (dateStr != null && slot != null && slot.isNotEmpty) {
+      return '$dateStr • $slot';
+    }
+    return dateStr ?? slot ?? 'Belum dijadwalkan';
+  }
+
+  Future<void> _openMaps(CustomerModel c) async {
+    final url = Uri.parse(
+      'https://www.google.com/maps/search/?api=1&query=${c.latitude},${c.longitude}',
+    );
+    try {
+      await launchUrl(url, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Koordinat: ${c.latitude}, ${c.longitude}')),
+        );
+      }
+    }
+  }
+
+  void _confirmLogout() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Keluar dari Akun Leader?',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.3,
+          ),
+        ),
+        content: const Text(
+          'Sesi Leader Lapangan akan diakhiri dari perangkat ini.',
+          style: TextStyle(
+            fontSize: 13,
+            color: AppConstants.textSecondary,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text(
+              'Batal',
+              style: TextStyle(color: AppConstants.textSecondary),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppConstants.brandRed,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(88, 40),
+            ),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _authService.logout();
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (_) => const LoginScreen()),
+                (route) => false,
+              );
+            },
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _repository,
+      builder: (context, _) {
+        final all = _repository.customers;
+
+        final scheduleQueue = all
+            .where(
+              (c) =>
+                  (c.status == CustomerStatus.menungguJadwal &&
+                      c.isPackageVerified) ||
+                  c.status == CustomerStatus.dijadwalkan,
+            )
+            .toList()
+          ..sort((a, b) => a.status.index.compareTo(b.status.index));
+
+        final verificationQueue = all
+            .where((c) => c.status == CustomerStatus.menungguVerifikasi)
+            .toList();
+
+        final progressAndDone = all
+            .where(
+              (c) =>
+                  c.status == CustomerStatus.progresInstalasi ||
+                  c.status == CustomerStatus.selesai,
+            )
+            .toList()
+          ..sort((a, b) => a.status.index.compareTo(b.status.index));
+
+        return Scaffold(
+          backgroundColor: AppConstants.canvasBackground,
+          appBar: AppBar(
+            titleSpacing: 16,
+            title: Row(
+              children: [
+                const AppBrandLogo(height: 30),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Leader Lapangan',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                          color: AppConstants.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        'Penjadwalan & Quality Control',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: AppConstants.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Ganti Kata Sandi',
+                icon: const Icon(
+                  Icons.lock_reset_rounded,
+                  size: 20,
+                  color: AppConstants.textSecondary,
+                ),
+                onPressed: () => ChangePasswordDialog.show(context),
+              ),
+              IconButton(
+                tooltip: 'Muat Ulang',
+                icon: const Icon(
+                  Icons.refresh_rounded,
+                  size: 20,
+                  color: AppConstants.textSecondary,
+                ),
+                onPressed: () => _repository.fetchCustomers(),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: IconButton(
+                  tooltip: 'Keluar',
+                  icon: const Icon(
+                    Icons.logout_rounded,
+                    size: 20,
+                    color: AppConstants.brandRed,
+                  ),
+                  onPressed: _confirmLogout,
+                ),
+              ),
+            ],
+          ),
+          body: Column(
+            children: [
+              // Menu Segmented Control Kustom
+              Container(
+                color: AppConstants.surfacePrimary,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: AppConstants.canvasBackground,
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(color: AppConstants.hairlineBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _buildSegment(
+                          index: 0,
+                          label: 'Penjadwalan',
+                          count: scheduleQueue.length,
+                          alertBadge: false,
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      Expanded(
+                        child: _buildSegment(
+                          index: 1,
+                          label: 'Verifikasi',
+                          count: verificationQueue.length,
+                          alertBadge: verificationQueue.isNotEmpty,
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      Expanded(
+                        child: _buildSegment(
+                          index: 2,
+                          label: 'Monitoring',
+                          count: progressAndDone.length,
+                          alertBadge: false,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+
+              // Konten Halaman yang Dapat Digeser Kiri/Kanan Smooth
+              Expanded(
+                child: PageView(
+                  controller: _pageController,
+                  physics: const BouncingScrollPhysics(),
+                  onPageChanged: (index) {
+                    if (_currentIndex != index) {
+                      setState(() => _currentIndex = index);
+                    }
+                  },
+                  children: [
+                    _buildCustomerList(
+                      storageKey: 'leader_schedule_list',
+                      list: scheduleQueue,
+                      emptyIcon: Icons.event_available_outlined,
+                      emptyTitle: 'Antrean Jadwal Kosong',
+                      emptySubtitle:
+                          'Pelanggan baru yang siap dijadwalkan akan muncul di sini.',
+                    ),
+                    _buildCustomerList(
+                      storageKey: 'leader_verification_list',
+                      list: verificationQueue,
+                      emptyIcon: Icons.fact_check_outlined,
+                      emptyTitle: 'Tidak Ada Laporan Menunggu',
+                      emptySubtitle:
+                          'Laporan pemasangan dari teknisi lapangan yang perlu diperiksa akan tampil di sini.',
+                    ),
+                    _buildCustomerList(
+                      storageKey: 'leader_monitoring_list',
+                      list: progressAndDone,
+                      emptyIcon: Icons.wifi_tethering_rounded,
+                      emptyTitle: 'Belum Ada Aktivitas Lapangan',
+                      emptySubtitle:
+                          'Instalasi yang sedang dikerjakan maupun selesai terpasang akan tampil di sini.',
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSegment({
+    required int index,
+    required String label,
+    required int count,
+    required bool alertBadge,
+  }) {
+    final bool selected = _currentIndex == index;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _onSegmentSelected(index),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+        decoration: BoxDecoration(
+          color: selected ? AppConstants.surfacePrimary : Colors.transparent,
+          borderRadius: BorderRadius.circular(8.5),
+          border: selected
+              ? Border.all(color: AppConstants.hairlineBorder, width: 0.8)
+              : null,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  letterSpacing: -0.15,
+                  color: selected
+                      ? AppConstants.textPrimary
+                      : AppConstants.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 5),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: alertBadge
+                    ? AppConstants.brandRed
+                    : selected
+                        ? AppConstants.brandNavySoft
+                        : AppConstants.hairlineBorder.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(AppStyle.radiusPill),
+              ),
+              child: Text(
+                '$count',
+                style: AppStyle.tabularNumber.copyWith(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: alertBadge
+                      ? Colors.white
+                      : selected
+                          ? AppConstants.brandNavy
+                          : AppConstants.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCustomerList({
+    required String storageKey,
+    required List<CustomerModel> list,
+    required IconData emptyIcon,
+    required String emptyTitle,
+    required String emptySubtitle,
+  }) {
+    if (list.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: AppConstants.surfacePrimary,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppConstants.hairlineBorder),
+                ),
+                child: Icon(
+                  emptyIcon,
+                  size: 26,
+                  color: AppConstants.textTertiary,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                emptyTitle,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: AppConstants.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                emptySubtitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  color: AppConstants.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      color: AppConstants.brandNavy,
+      onRefresh: () => _repository.fetchCustomers(),
+      child: ListView.separated(
+        key: PageStorageKey<String>(storageKey),
+        padding: const EdgeInsets.all(16),
+        itemCount: list.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (_, index) => _buildLeaderCard(list[index]),
+      ),
+    );
+  }
+
+  Widget _buildLeaderCard(CustomerModel customer) {
+    final bool needsVerify =
+        customer.status == CustomerStatus.menungguVerifikasi;
+    final bool canSchedule = customer.status == CustomerStatus.menungguJadwal ||
+        customer.status == CustomerStatus.dijadwalkan;
+
+    return Container(
+      decoration: AppStyle.card(
+        borderColor: needsVerify
+            ? AppConstants.statusWarning.withValues(alpha: 0.45)
+            : AppConstants.hairlineBorder,
+        borderWidth: needsVerify ? 1.2 : 1.0,
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Baris 1: Nama Pelanggan + Status Pill
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  customer.fullName,
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.25,
+                    color: AppConstants.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: customer.status.badgeBackgroundColor,
+                  borderRadius: BorderRadius.circular(AppStyle.radiusPill),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: customer.status.color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      customer.status.label,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: customer.status.color,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+
+          // Baris 2: Paket + Jadwal
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                customer.selectedPackage,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppConstants.brandNavy,
+                ),
+              ),
+              const Text(
+                '•',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppConstants.textTertiary,
+                ),
+              ),
+              Text(
+                _formatSchedule(customer),
+                style: AppStyle.tabularNumber.copyWith(
+                  fontSize: 12.5,
+                  color: AppConstants.textSecondary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          // Baris 3: Alamat
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.location_on_outlined,
+                  size: 15,
+                  color: AppConstants.textTertiary,
+                ),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  customer.address,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    height: 1.35,
+                    color: AppConstants.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          // Info Tim Teknisi & Metrik OPM (jika ada)
+          if ((customer.assignedTechnician != null &&
+                  customer.assignedTechnician!.trim().isNotEmpty) ||
+              customer.opticalAttenuationDbm != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: AppStyle.groupedWell(),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      customer.assignedTechnician ?? 'Belum ada tim',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppConstants.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (customer.opticalAttenuationDbm != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppConstants.statusSuccessBg,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        '${customer.opticalAttenuationDbm} dBm',
+                        style: AppStyle.tabularNumber.copyWith(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppConstants.statusSuccess,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 12),
+          const Divider(height: 1),
+          const SizedBox(height: 10),
+
+          // Baris Aksi Leader
+          Row(
+            children: [
+              Material(
+                color: AppConstants.surfaceSecondary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+                  side: const BorderSide(color: AppConstants.hairlineBorder),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+                  onTap: () => _openMaps(customer),
+                  child: const SizedBox(
+                    width: 42,
+                    height: 42,
+                    child: Icon(
+                      Icons.near_me_outlined,
+                      size: 18,
+                      color: AppConstants.brandNavy,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: canSchedule
+                    ? SizedBox(
+                        height: 42,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            showModalBottomSheet(
+                              context: context,
+                              isScrollControlled: true,
+                              builder: (_) =>
+                                  AssignTechnicianDialog(customer: customer),
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.event_available_rounded,
+                            size: 18,
+                          ),
+                          label: Text(
+                            customer.status == CustomerStatus.dijadwalkan
+                                ? 'Ubah Jadwal & Tim'
+                                : 'Jadwalkan Teknisi',
+                          ),
+                        ),
+                      )
+                    : needsVerify
+                        ? SizedBox(
+                            height: 42,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppConstants.statusWarning,
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: () {
+                                showDialog(
+                                  context: context,
+                                  builder: (_) => VerifyInstallationDialog(
+                                    customer: customer,
+                                  ),
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.fact_check_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Periksa & Verifikasi'),
+                            ),
+                          )
+                        : Container(
+                            height: 42,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: customer.status == CustomerStatus.selesai
+                                  ? AppConstants.statusSuccessBg
+                                  : AppConstants.statusProgressBg,
+                              borderRadius:
+                                  BorderRadius.circular(AppStyle.radiusControl),
+                            ),
+                            child: Text(
+                              customer.status == CustomerStatus.selesai
+                                  ? 'Terverifikasi & Aktif'
+                                  : 'Sedang Dikerjakan Teknisi',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: customer.status == CustomerStatus.selesai
+                                    ? AppConstants.statusSuccess
+                                    : AppConstants.statusProgressColor,
+                              ),
+                            ),
+                          ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+================================================================================
+FILE: lib/screens/leader/verify_installation_dialog.dart
+================================================================================
+import 'package:material_ui/material_ui.dart';
+import '../../models/customer_model.dart';
+import '../admin/report_verification_dialog.dart';
+
+/// Dialog Leader untuk memeriksa laporan instalasi teknisi,
+/// lalu menyetujui (Selesai) atau meminta revisi.
+///
+/// Memakai ulang [ReportVerificationDialog] agar logika approve/revisi
+/// tetap di satu tempat.
+class VerifyInstallationDialog extends StatelessWidget {
+  final CustomerModel customer;
+
+  const VerifyInstallationDialog({super.key, required this.customer});
+
+  @override
+  Widget build(BuildContext context) {
+    return ReportVerificationDialog(customer: customer);
+  }
+}
+
+

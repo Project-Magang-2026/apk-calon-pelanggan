@@ -1,0 +1,1059 @@
+﻿================================================================================
+FILE: lib/screens/auth/change_password_dialog.dart
+================================================================================
+import 'package:material_ui/material_ui.dart';
+import '../../services/auth_service.dart';
+import '../../utils/constants.dart';
+
+class ChangePasswordDialog extends StatefulWidget {
+  const ChangePasswordDialog({super.key});
+
+  static Future<void> show(BuildContext context) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => const ChangePasswordDialog(),
+    );
+  }
+
+  @override
+  State<ChangePasswordDialog> createState() => _ChangePasswordDialogState();
+}
+
+class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _currentController = TextEditingController();
+  final _newController = TextEditingController();
+  final _confirmController = TextEditingController();
+  final _authService = AuthService();
+
+  bool _obscureCurrent = true;
+  bool _obscureNew = true;
+  bool _obscureConfirm = true;
+  bool _isSaving = false;
+
+  @override
+  void dispose() {
+    _currentController.dispose();
+    _newController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isSaving = true);
+
+    final result = await _authService.changePassword(
+      currentPassword: _currentController.text,
+      newPassword: _newController.text,
+    );
+
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+
+    if (result.success) {
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Kata sandi berhasil diperbarui.'),
+          backgroundColor: AppConstants.statusSuccess,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.error ?? 'Gagal mengganti kata sandi.'),
+          backgroundColor: AppConstants.brandRed,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final username = _authService.currentUser?.username ?? '-';
+
+    return AlertDialog(
+      title: const Row(
+        children: [
+          Icon(Icons.lock_reset_rounded, color: AppConstants.brandNavy, size: 22),
+          SizedBox(width: 8),
+          Text(
+            'Ganti Kata Sandi',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Akun: $username',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AppConstants.textSecondary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _currentController,
+                obscureText: _obscureCurrent,
+                decoration: InputDecoration(
+                  labelText: 'Kata Sandi Lama',
+                  isDense: true,
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscureCurrent
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 18,
+                    ),
+                    onPressed: () =>
+                        setState(() => _obscureCurrent = !_obscureCurrent),
+                  ),
+                ),
+                validator: (val) => (val ?? '').trim().isEmpty
+                    ? 'Kata sandi lama wajib diisi'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _newController,
+                obscureText: _obscureNew,
+                decoration: InputDecoration(
+                  labelText: 'Kata Sandi Baru',
+                  hintText: 'Minimal 6 karakter',
+                  isDense: true,
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscureNew
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 18,
+                    ),
+                    onPressed: () => setState(() => _obscureNew = !_obscureNew),
+                  ),
+                ),
+                validator: (val) => (val ?? '').trim().length < 6
+                    ? 'Minimal 6 karakter'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _confirmController,
+                obscureText: _obscureConfirm,
+                decoration: InputDecoration(
+                  labelText: 'Konfirmasi Kata Sandi Baru',
+                  isDense: true,
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscureConfirm
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 18,
+                    ),
+                    onPressed: () =>
+                        setState(() => _obscureConfirm = !_obscureConfirm),
+                  ),
+                ),
+                validator: (val) =>
+                    (val ?? '').trim() != _newController.text.trim()
+                        ? 'Konfirmasi kata sandi tidak cocok'
+                        : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        ElevatedButton(
+          onPressed: _isSaving ? null : _submit,
+          child: _isSaving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Simpan'),
+        ),
+      ],
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib/screens/auth/login_screen.dart
+================================================================================
+import 'package:material_ui/material_ui.dart';
+import '../../services/app_branding_service.dart';
+import '../../services/auth_service.dart';
+import '../../utils/constants.dart';
+import '../admin/admin_dashboard_screen.dart';
+import '../leader/leader_dashboard_screen.dart';
+import '../settings_screen.dart';
+import '../technician/technician_dashboard_screen.dart';
+import 'register_screen.dart';
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final TextEditingController _usernameController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  final AuthService _authService = AuthService();
+
+  bool _isObscure = true;
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleLogin() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    final user = await _authService.login(
+      _usernameController.text,
+      _passwordController.text,
+    );
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (user != null) {
+      final roleLabel = user.isAdmin
+          ? 'Admin Dispatcher'
+          : user.isLeader
+              ? 'Leader Lapangan'
+              : (user.teamName ?? 'Teknisi');
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppConstants.statusSuccess,
+          content: Text(
+            'Selamat datang, ${user.fullName} ($roleLabel)',
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          ),
+        ),
+      );
+
+      if (user.isAdmin) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const AdminDashboardScreen()),
+          (route) => false,
+        );
+      } else if (user.isLeader) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const LeaderDashboardScreen()),
+          (route) => false,
+        );
+      } else {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(
+            builder: (_) => TechnicianDashboardScreen(
+              technicianName: user.teamName ?? 'Tim Alpha (Budi & Doni)',
+            ),
+          ),
+          (route) => false,
+        );
+      }
+    } else {
+      setState(() {
+        _errorMessage = 'ID Pengguna atau kata sandi tidak sesuai.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canPop = Navigator.canPop(context);
+
+    return Scaffold(
+      backgroundColor: AppConstants.canvasBackground,
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Header Atas: Logo di Kiri Atas + Tombol Pengaturan di Kanan
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (canPop) ...[
+                        _buildTopIconButton(
+                          icon: Icons.arrow_back_ios_new_rounded,
+                          tooltip: 'Kembali',
+                          onTap: () => Navigator.pop(context),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      const AppBrandLogo(height: 40),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ListenableBuilder(
+                          listenable: AppBrandingService(),
+                          builder: (context, _) => Text(
+                            AppBrandingService().appName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppConstants.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      _buildTopIconButton(
+                        icon: Icons.tune_rounded,
+                        tooltip: 'Pengaturan Server',
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const SettingsScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+
+                  // Kartu Form Login (SwiftUI Grouped Surface)
+                  Container(
+                    decoration: AppStyle.card(radius: AppStyle.radiusSheet),
+                    padding: const EdgeInsets.all(24),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Masuk ke Sistem',
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.4,
+                              color: AppConstants.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Gunakan akun resmi Admin, Leader, atau Tim Teknisi.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppConstants.textSecondary,
+                              height: 1.35,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+
+                          if (_errorMessage != null) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppConstants.brandRedSoft,
+                                borderRadius: BorderRadius.circular(
+                                  AppStyle.radiusControl,
+                                ),
+                                border: Border.all(
+                                  color: AppConstants.brandRed
+                                      .withValues(alpha: 0.3),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.error_outline_rounded,
+                                    color: AppConstants.brandRed,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _errorMessage!,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppConstants.brandRed,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+
+                          const Text(
+                            'ID Pengguna',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppConstants.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextFormField(
+                            controller: _usernameController,
+                            textInputAction: TextInputAction.next,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: AppConstants.textPrimary,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: 'admin / leader / tek_alpha',
+                              prefixIcon: Icon(
+                                Icons.person_outline_rounded,
+                                size: 20,
+                                color: AppConstants.textSecondary,
+                              ),
+                            ),
+                            validator: (val) => val == null || val.trim().isEmpty
+                                ? 'ID pengguna wajib diisi'
+                                : null,
+                          ),
+                          const SizedBox(height: 16),
+
+                          const Text(
+                            'Kata Sandi',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppConstants.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextFormField(
+                            controller: _passwordController,
+                            obscureText: _isObscure,
+                            textInputAction: TextInputAction.done,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: AppConstants.textPrimary,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'Masukkan kata sandi',
+                              prefixIcon: const Icon(
+                                Icons.lock_outline_rounded,
+                                size: 20,
+                                color: AppConstants.textSecondary,
+                              ),
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  _isObscure
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  color: AppConstants.textSecondary,
+                                  size: 20,
+                                ),
+                                onPressed: () =>
+                                    setState(() => _isObscure = !_isObscure),
+                              ),
+                            ),
+                            validator: (val) => val == null || val.trim().isEmpty
+                                ? 'Kata sandi wajib diisi'
+                                : null,
+                            onFieldSubmitted: (_) => _handleLogin(),
+                          ),
+                          const SizedBox(height: 24),
+
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: ElevatedButton(
+                              onPressed: _isLoading ? null : _handleLogin,
+                              child: _isLoading
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Text('Masuk'),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 44,
+                            child: OutlinedButton.icon(
+                              onPressed: _isLoading
+                                  ? null
+                                  : () async {
+                                      final registeredUsername =
+                                          await Navigator.push<String>(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const RegisterScreen(),
+                                        ),
+                                      );
+                                      if (registeredUsername != null &&
+                                          registeredUsername.isNotEmpty &&
+                                          mounted) {
+                                        _usernameController.text =
+                                            registeredUsername;
+                                        _passwordController.clear();
+                                      }
+                                    },
+                              icon: const Icon(
+                                Icons.person_add_alt_1_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('Daftar Akun Baru'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Footer Minimalis
+                  ListenableBuilder(
+                    listenable: AppBrandingService(),
+                    builder: (context, _) {
+                      final branding = AppBrandingService();
+                      return Column(
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.verified_user_outlined,
+                                size: 14,
+                                color: AppConstants.textTertiary,
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  '© 2026 ${branding.appName}',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppConstants.textTertiary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (branding.officeAddress.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              branding.officeAddress,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                color: AppConstants.textTertiary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopIconButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: AppConstants.surfacePrimary,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+          side: const BorderSide(color: AppConstants.hairlineBorder),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppStyle.radiusControl),
+          onTap: onTap,
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Icon(
+              icon,
+              size: 18,
+              color: AppConstants.textPrimary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+================================================================================
+FILE: lib/screens/auth/register_screen.dart
+================================================================================
+import 'package:material_ui/material_ui.dart';
+import '../../models/user_model.dart';
+import '../../services/app_branding_service.dart';
+import '../../services/auth_service.dart';
+import '../../utils/constants.dart';
+
+class RegisterScreen extends StatefulWidget {
+  const RegisterScreen({super.key});
+
+  @override
+  State<RegisterScreen> createState() => _RegisterScreenState();
+}
+
+class _RegisterScreenState extends State<RegisterScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _fullNameController = TextEditingController();
+  final _usernameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
+  final _authService = AuthService();
+
+  UserRole _selectedRole = UserRole.technician;
+  bool _obscurePassword = true;
+  bool _obscureConfirm = true;
+  bool _isSubmitting = false;
+
+  @override
+  void dispose() {
+    _fullNameController.dispose();
+    _usernameController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    _confirmPasswordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleRegister() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _isSubmitting = true);
+    final result = await _authService.registerUser(
+      fullName: _fullNameController.text,
+      username: _usernameController.text,
+      password: _passwordController.text,
+      role: _selectedRole,
+      email: _emailController.text,
+    );
+
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+
+    if (result.success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Registrasi berhasil! Silakan masuk dengan akun baru Anda.'),
+          backgroundColor: AppConstants.statusSuccess,
+        ),
+      );
+      Navigator.pop(context, _usernameController.text.trim().toLowerCase());
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.error ?? 'Gagal mendaftarkan akun.'),
+          backgroundColor: AppConstants.brandRed,
+        ),
+      );
+    }
+  }
+
+  String _roleLabel(UserRole role) {
+    switch (role) {
+      case UserRole.admin:
+        return 'Admin';
+      case UserRole.leader:
+        return 'Leader';
+      case UserRole.technician:
+        return 'Teknisi';
+    }
+  }
+
+  IconData _roleIcon(UserRole role) {
+    switch (role) {
+      case UserRole.admin:
+        return Icons.admin_panel_settings_outlined;
+      case UserRole.leader:
+        return Icons.supervisor_account_outlined;
+      case UserRole.technician:
+        return Icons.engineering_outlined;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppConstants.canvasBackground,
+      appBar: AppBar(
+        title: const Text('Registrasi Akun Baru'),
+        backgroundColor: AppConstants.surfacePrimary,
+        foregroundColor: AppConstants.textPrimary,
+        elevation: 0,
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Container(
+                decoration: AppStyle.card(),
+                padding: const EdgeInsets.all(22),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          AppBrandLogo(height: 32),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Buat Akun Operasional',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: AppConstants.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Pilih peran dan lengkapi data akun baru Anda.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppConstants.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+
+                      // Pilih Peran (Admin / Leader / Teknisi)
+                      const Text(
+                        'Daftar Sebagai',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppConstants.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: UserRole.values.map((role) {
+                          final selected = _selectedRole == role;
+                          return Expanded(
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                right: role == UserRole.technician ? 0 : 8,
+                              ),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () =>
+                                    setState(() => _selectedRole = role),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 160),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 11,
+                                    horizontal: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? AppConstants.brandNavy
+                                        : AppConstants.surfaceSecondary,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: selected
+                                          ? AppConstants.brandNavy
+                                          : AppConstants.hairlineBorder,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      Icon(
+                                        _roleIcon(role),
+                                        size: 20,
+                                        color: selected
+                                            ? Colors.white
+                                            : AppConstants.textSecondary,
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        _roleLabel(role),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: selected
+                                              ? Colors.white
+                                              : AppConstants.textPrimary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Nama Lengkap
+                      const Text(
+                        'Nama Lengkap',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppConstants.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _fullNameController,
+                        textInputAction: TextInputAction.next,
+                        decoration: InputDecoration(
+                          hintText: _selectedRole == UserRole.technician
+                              ? 'Contoh: Budi Santoso'
+                              : 'Masukkan nama lengkap',
+                          prefixIcon: const Icon(
+                            Icons.badge_outlined,
+                            size: 20,
+                            color: AppConstants.textSecondary,
+                          ),
+                        ),
+                        validator: (val) => val == null || val.trim().isEmpty
+                            ? 'Nama lengkap wajib diisi'
+                            : null,
+                      ),
+                      const SizedBox(height: 14),
+
+                      // Username / ID Pengguna
+                      const Text(
+                        'ID Pengguna (Username)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppConstants.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _usernameController,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                          hintText: 'Tanpa spasi, contoh: budi_tek',
+                          prefixIcon: Icon(
+                            Icons.person_outline_rounded,
+                            size: 20,
+                            color: AppConstants.textSecondary,
+                          ),
+                        ),
+                        validator: (val) {
+                          final v = (val ?? '').trim();
+                          if (v.length < 3) {
+                            return 'Username minimal 3 karakter';
+                          }
+                          if (v.contains(' ')) {
+                            return 'Username tidak boleh mengandung spasi';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 14),
+
+                      // Email (Opsional)
+                      const Text(
+                        'Email (Opsional)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppConstants.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                          hintText: 'contoh@mmd.net.id',
+                          prefixIcon: Icon(
+                            Icons.email_outlined,
+                            size: 20,
+                            color: AppConstants.textSecondary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // Kata Sandi
+                      const Text(
+                        'Kata Sandi',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppConstants.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _passwordController,
+                        obscureText: _obscurePassword,
+                        textInputAction: TextInputAction.next,
+                        decoration: InputDecoration(
+                          hintText: 'Minimal 6 karakter',
+                          prefixIcon: const Icon(
+                            Icons.lock_outline_rounded,
+                            size: 20,
+                            color: AppConstants.textSecondary,
+                          ),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _obscurePassword
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 20,
+                              color: AppConstants.textSecondary,
+                            ),
+                            onPressed: () => setState(
+                              () => _obscurePassword = !_obscurePassword,
+                            ),
+                          ),
+                        ),
+                        validator: (val) => (val ?? '').trim().length < 6
+                            ? 'Kata sandi minimal 6 karakter'
+                            : null,
+                      ),
+                      const SizedBox(height: 14),
+
+                      // Konfirmasi Kata Sandi
+                      const Text(
+                        'Konfirmasi Kata Sandi',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppConstants.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _confirmPasswordController,
+                        obscureText: _obscureConfirm,
+                        textInputAction: TextInputAction.done,
+                        decoration: InputDecoration(
+                          hintText: 'Ulangi kata sandi',
+                          prefixIcon: const Icon(
+                            Icons.lock_reset_rounded,
+                            size: 20,
+                            color: AppConstants.textSecondary,
+                          ),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _obscureConfirm
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 20,
+                              color: AppConstants.textSecondary,
+                            ),
+                            onPressed: () => setState(
+                              () => _obscureConfirm = !_obscureConfirm,
+                            ),
+                          ),
+                        ),
+                        validator: (val) {
+                          if ((val ?? '').trim() !=
+                              _passwordController.text.trim()) {
+                            return 'Konfirmasi kata sandi tidak cocok';
+                          }
+                          return null;
+                        },
+                        onFieldSubmitted: (_) => _handleRegister(),
+                      ),
+                      const SizedBox(height: 22),
+
+                      SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: ElevatedButton.icon(
+                          onPressed: _isSubmitting ? null : _handleRegister,
+                          icon: _isSubmitting
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.person_add_alt_1_rounded, size: 19),
+                          label: Text(
+                            _isSubmitting ? 'Mendaftarkan...' : 'Daftar Akun',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+

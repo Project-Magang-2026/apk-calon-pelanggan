@@ -1,0 +1,3920 @@
+﻿================================================================================
+FILE: lib/services/api_service.dart
+================================================================================
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/customer_model.dart';
+import '../models/package_model.dart';
+import '../models/poster_model.dart';
+import 'settings_service.dart';
+
+typedef PackagePriceMap = Map<String, int>;
+typedef HeaderMap = Map<String, String>;
+
+class ApiService {
+  static const String defaultProductionUrl =
+      'https://revisi-project.onrender.com';
+  static const String defaultAdminApiKey = 'dev-local-only-key-32chars!';
+  static const String _apiKeyPrefKey = 'admin_api_key';
+  static const String _authTokenPrefKey = 'auth_bearer_token';
+
+  static Future<String?> getAuthToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString(_authTokenPrefKey);
+    if (token != null && token.trim().isNotEmpty) {
+      return token.trim();
+    }
+    return null;
+  }
+
+  static Future<void> setAuthToken(String? token) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (token == null || token.trim().isEmpty) {
+      await prefs.remove(_authTokenPrefKey);
+    } else {
+      await prefs.setString(_authTokenPrefKey, token.trim());
+    }
+  }
+
+  /// Login resmi ke backend Go Fiber (POST /api/auth/login)
+  static Future<({bool success, String? token, Map<String, dynamic>? user, String? error})>
+      login({
+    required String username,
+    required String password,
+  }) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/login'),
+            headers: _publicHeaders,
+            body: jsonEncode({
+              'username': username.trim(),
+              'password': password.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 && decoded is Map && decoded['success'] == true) {
+        final token = (decoded['token'] ?? '').toString().trim();
+        final userRaw = decoded['user'];
+        if (token.isNotEmpty && userRaw is Map) {
+          await setAuthToken(token);
+          return (
+            success: true,
+            token: token,
+            user: Map<String, dynamic>.from(userRaw),
+            error: null,
+          );
+        }
+      }
+
+      return (
+        success: false,
+        token: null,
+        user: null,
+        error: _extractServerError(response),
+      );
+    } on TimeoutException {
+      return (
+        success: false,
+        token: null,
+        user: null,
+        error: 'Koneksi ke server timeout. Coba lagi.',
+      );
+    } catch (e) {
+      debugPrint('[ApiService] login error: $e');
+      return (
+        success: false,
+        token: null,
+        user: null,
+        error: 'Tidak dapat terhubung ke server.',
+      );
+    }
+  }
+
+  /// Logout dari backend & hapus token lokal
+  static Future<void> logout() async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      await http
+          .post(Uri.parse('$baseUrl/api/auth/logout'), headers: headers)
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
+    await setAuthToken(null);
+  }
+
+  static Future<HeaderMap> _authHeaders() => buildAuthHeaders();
+
+  /// Header autentikasi untuk dipakai oleh ApiService & StorageService.
+  /// Prioritas: Bearer Token hasil login, fallback X-API-Key hanya jika token kosong.
+  static Future<HeaderMap> buildAuthHeaders({bool includeJsonContentType = true}) async {
+    final headers = <String, String>{
+      'Accept': 'application/json',
+    };
+    if (includeJsonContentType) {
+      headers['Content-Type'] = 'application/json';
+    }
+
+    final token = await getAuthToken();
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    } else {
+      final apiKey = await getAdminApiKey();
+      headers['X-API-Key'] = apiKey;
+    }
+    return headers;
+  }
+
+  static String _normalizeBaseUrl(String raw) {
+    var url = raw.trim().replaceAll(RegExp(r'/+$'), '');
+    if (url.toLowerCase().endsWith('/api')) {
+      url = url.substring(0, url.length - 4);
+    }
+    if (url.isEmpty ||
+        url.contains('localhost') ||
+        url.contains('127.0.0.1') ||
+        url.contains('10.0.2.2')) {
+      return defaultProductionUrl;
+    }
+    return url;
+  }
+
+  static Future<String> _getBaseUrl() async {
+    final savedUrl = await SettingsService().getApiBaseUrl();
+    return _normalizeBaseUrl(savedUrl);
+  }
+
+  /// Dipakai oleh service lain yang butuh base URL backend.
+  static Future<String> getPublicBaseUrl() async {
+    final savedUrl = await SettingsService().getApiBaseUrl();
+    return _normalizeBaseUrl(savedUrl);
+  }
+
+  static Future<String> getAdminApiKey() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_apiKeyPrefKey);
+    if (saved != null && saved.trim().isNotEmpty) {
+      return saved.trim();
+    }
+    return defaultAdminApiKey;
+  }
+
+  static Future<void> setAdminApiKey(String apiKey) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_apiKeyPrefKey, apiKey.trim());
+  }
+
+  static HeaderMap get _publicHeaders => const {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  };
+
+  static String _extractServerError(http.Response response) {
+    String msg = 'HTTP ${response.statusCode}';
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map) {
+        final detail =
+            decoded['error'] ?? decoded['message'] ?? decoded['detail'];
+        if (detail != null && detail.toString().trim().isNotEmpty) {
+          msg = 'HTTP ${response.statusCode}: ${detail.toString().trim()}';
+        }
+      }
+    } catch (_) {
+      final raw = response.body.trim();
+      if (raw.isNotEmpty && raw.length <= 180) {
+        msg = 'HTTP ${response.statusCode}: $raw';
+      }
+    }
+    return msg;
+  }
+
+  static List<CustomerModel> _parseCustomerList(String responseBody) {
+    final decoded = jsonDecode(responseBody);
+    if (decoded == null) return [];
+
+    dynamic rawData;
+    if (decoded is List) {
+      rawData = decoded;
+    } else if (decoded is Map) {
+      rawData = decoded['data'] ?? decoded['customers'] ?? decoded['items'];
+    }
+
+    if (rawData is! List) return [];
+
+    final List<CustomerModel> result = [];
+    for (final item in rawData) {
+      if (item is Map<String, dynamic>) {
+        result.add(CustomerModel.fromJson(item));
+      } else if (item is Map) {
+        result.add(CustomerModel.fromJson(Map<String, dynamic>.from(item)));
+      }
+    }
+    return result;
+  }
+
+  /// Publik: Ambil daftar paket aktif sebagai object PackageModel
+  static Future<List<PackageModel>> fetchActivePackages() async {
+    try {
+      final baseUrl = await _getBaseUrl();
+
+      final response = await http
+          .get(Uri.parse('$baseUrl/api/packages'), headers: _publicHeaders)
+          .timeout(const Duration(seconds: 30));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+
+        final dynamic rawList = decoded is List
+            ? decoded
+            : (decoded is Map
+                  ? (decoded['data'] ?? decoded['packages'])
+                  : null);
+
+        if (rawList is! List) return [];
+
+        return rawList
+            .whereType<Map>()
+            .map((e) => PackageModel.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      }
+
+      debugPrint(
+        '[ApiService] fetchActivePackages status: ${response.statusCode}',
+      );
+    } catch (e) {
+      debugPrint('[ApiService] fetchActivePackages error: $e');
+    }
+
+    return [];
+  }
+
+  /// Cek koneksi & validitas X-API-Key ke server backend
+  static Future<bool> testConnection([String? customUrl]) async {
+    try {
+      final targetUrl = (customUrl != null && customUrl.trim().isNotEmpty)
+          ? _normalizeBaseUrl(customUrl)
+          : await _getBaseUrl();
+      final headers = await _authHeaders();
+      final response = await http
+          .get(Uri.parse('$targetUrl/api/admin/customers'), headers: headers)
+          .timeout(const Duration(seconds: 45));
+
+      debugPrint(
+        '[ApiService] testConnection $targetUrl -> ${response.statusCode}',
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('[ApiService] testConnection error: $e');
+      return false;
+    }
+  }
+
+  /// Admin & Leader: Ambil semua data pelanggan
+  static Future<List<CustomerModel>> fetchAllCustomers() async {
+    final baseUrl = await _getBaseUrl();
+    final headers = await _authHeaders();
+    final url = '$baseUrl/api/admin/customers';
+
+    final response = await http
+        .get(Uri.parse(url), headers: headers)
+        .timeout(const Duration(seconds: 45));
+
+    debugPrint('[ApiService] GET $url -> ${response.statusCode}');
+
+    if (response.statusCode == 200) {
+      return _parseCustomerList(response.body);
+    }
+    if (response.statusCode == 401) {
+      throw Exception(
+        'HTTP 401: X-API-Key tidak cocok dengan ADMIN_API_KEY di Render',
+      );
+    }
+    throw Exception('HTTP ${response.statusCode} pada $url');
+  }
+
+  /// Teknisi: Ambil daftar tugas khusus tim teknisi tertentu
+  static Future<List<CustomerModel>> fetchJobsForTechnician(
+    String technicianName,
+  ) async {
+    final baseUrl = await _getBaseUrl();
+    final headers = await _authHeaders();
+    final encodedTech = Uri.encodeComponent(technicianName.trim());
+    final url = '$baseUrl/api/technician/jobs/$encodedTech';
+
+    final response = await http
+        .get(Uri.parse(url), headers: headers)
+        .timeout(const Duration(seconds: 45));
+
+    debugPrint('[ApiService] GET $url -> ${response.statusCode}');
+
+    if (response.statusCode == 200) {
+      return _parseCustomerList(response.body);
+    }
+    throw Exception('HTTP ${response.statusCode} pada $url');
+  }
+
+  /// Publik: Ambil daftar paket aktif yang sinkron dengan website
+  static Future<PackagePriceMap> fetchPackages() async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final response = await http
+          .get(Uri.parse('$baseUrl/api/packages'), headers: _publicHeaders)
+          .timeout(const Duration(seconds: 30));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded == null) return {};
+
+        final dynamic rawList = decoded is List
+            ? decoded
+            : (decoded is Map
+                  ? (decoded['data'] ?? decoded['packages'])
+                  : null);
+
+        if (rawList is! List) return {};
+
+        final Map<String, int> result = {};
+        for (final item in rawList) {
+          if (item is Map) {
+            final name =
+                (item['name'] ??
+                        item['nama_paket'] ??
+                        item['package_name'] ??
+                        item['title'] ??
+                        '')
+                    .toString()
+                    .trim();
+
+            final rawPrice =
+                item['price'] ?? item['harga'] ?? item['package_price'] ?? 0;
+            final price = rawPrice is num
+                ? rawPrice.toInt()
+                : int.tryParse(rawPrice.toString()) ?? 0;
+
+            if (name.isNotEmpty) {
+              result[name] = price;
+            }
+          }
+        }
+        return result;
+      }
+      debugPrint('[ApiService] fetchPackages status: ${response.statusCode}');
+    } catch (e) {
+      debugPrint('[ApiService] fetchPackages error: $e');
+    }
+    return {};
+  }
+
+  /// Admin: Ambil semua paket website (aktif maupun nonaktif)
+  static Future<List<PackageModel>> fetchAdminPackages() async {
+    final baseUrl = await _getBaseUrl();
+    final headers = await _authHeaders();
+    final url = '$baseUrl/api/admin/packages';
+
+    final response = await http
+        .get(Uri.parse(url), headers: headers)
+        .timeout(const Duration(seconds: 30));
+
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(response.body);
+      final dynamic rawList = decoded is List
+          ? decoded
+          : (decoded is Map ? (decoded['data'] ?? decoded['packages']) : null);
+      if (rawList is! List) return [];
+      return rawList
+          .whereType<Map>()
+          .map((e) => PackageModel.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    }
+    throw Exception('HTTP ${response.statusCode} saat mengambil paket');
+  }
+
+  /// Admin: Tambah paket baru ke website
+  static Future<bool> createPackage(PackageModel pkg) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/api/admin/packages'),
+            headers: headers,
+            body: jsonEncode(pkg.toJson()),
+          )
+          .timeout(const Duration(seconds: 30));
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] createPackage error: $e');
+      return false;
+    }
+  }
+
+  /// Admin: Ubah paket yang ada di website
+  static Future<bool> updatePackage(PackageModel pkg) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final response = await http
+          .put(
+            Uri.parse('$baseUrl/api/admin/packages/${pkg.id}'),
+            headers: headers,
+            body: jsonEncode(pkg.toJson()),
+          )
+          .timeout(const Duration(seconds: 30));
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] updatePackage error: $e');
+      return false;
+    }
+  }
+
+  /// Admin: Hapus paket dari website
+  static Future<bool> deletePackage(String packageId) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final response = await http
+          .delete(
+            Uri.parse('$baseUrl/api/admin/packages/$packageId'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 30));
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] deletePackage error: $e');
+      return false;
+    }
+  }
+
+  /// Admin: Hapus data pelanggan
+  static Future<bool> deleteCustomer(String customerId) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final response = await http
+          .delete(
+            Uri.parse('$baseUrl/api/admin/customers/$customerId'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 30));
+      debugPrint(
+        '[ApiService] DELETE customer $customerId -> ${response.statusCode}',
+      );
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] deleteCustomer error: $e');
+      return false;
+    }
+  }
+
+  /// Admin: Approve pendaftaran awal ATAU update status pembayaran di akhir
+  static Future<bool> verifyPayment({
+    required String customerId,
+    required String paymentStatus,
+    required bool isPackageVerified,
+    String? paymentMethod,
+    String? updatedPackageId,
+  }) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+
+      final Map<String, dynamic> body = {
+        'paymentStatus': paymentStatus,
+        'isPackageVerified': isPackageVerified,
+      };
+
+      if (paymentMethod != null) {
+        body['paymentMethod'] = paymentMethod;
+      }
+
+      if (updatedPackageId != null && updatedPackageId.isNotEmpty) {
+        body['updatedPackageId'] = updatedPackageId;
+      }
+
+      final response = await http
+          .put(
+            Uri.parse(
+              '$baseUrl/api/admin/customers/$customerId/verify-payment',
+            ),
+            headers: headers,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 45));
+
+      debugPrint('[ApiService] PUT verify-payment -> ${response.statusCode}');
+
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] verifyPayment error: $e');
+      return false;
+    }
+  }
+
+  /// Leader: Jadwalkan & tugaskan teknisi lapangan
+  static Future<bool> scheduleTechnician({
+    required String customerId,
+    required String scheduledDate,
+    required String scheduledTimeSlot,
+    required String assignedTechnician,
+    String? adminNotes,
+  }) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final Map<String, dynamic> body = {
+        'scheduledDate': scheduledDate,
+        'scheduledTimeSlot': scheduledTimeSlot,
+        'assignedTechnician': assignedTechnician,
+      };
+
+      if (adminNotes != null) {
+        body['adminNotes'] = adminNotes;
+      }
+      final response = await http
+          .put(
+            Uri.parse('$baseUrl/api/admin/customers/$customerId/schedule'),
+            headers: headers,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 45));
+
+      debugPrint('[ApiService] PUT schedule -> ${response.statusCode}');
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] scheduleTechnician error: $e');
+      return false;
+    }
+  }
+
+  /// Teknisi: Mulai pekerjaan instalasi
+  static Future<bool> startInstallation(String customerId) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final encodedId = Uri.encodeComponent(customerId.trim());
+      final response = await http
+          .put(
+            Uri.parse('$baseUrl/api/technician/jobs/$encodedId/start'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 45));
+
+      debugPrint(
+        '[ApiService] PUT start -> ${response.statusCode}: ${response.body}',
+      );
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] startInstallation error: $e');
+      return false;
+    }
+  }
+
+  /// Teknisi: Kirim laporan redaman OPM, SN Modem, dan foto bukti ke Leader
+  static Future<({bool success, String? error})> submitTechnicianReport({
+    required String customerId,
+    required String modemSerialNumber,
+    required String odpPortUsed,
+    required double opticalAttenuationDbm,
+    String? installationPhotoUrl,
+  }) async {
+    final cleanId = customerId.trim();
+    if (cleanId.isEmpty) {
+      return (
+        success: false,
+        error:
+            'ID pelanggan tidak ditemukan. Muat ulang halaman lalu coba lagi.',
+      );
+    }
+
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final Map<String, dynamic> body = {
+        'modemSerialNumber': modemSerialNumber,
+        'odpPortUsed': odpPortUsed,
+        'opticalAttenuationDbm': opticalAttenuationDbm,
+      };
+
+if (installationPhotoUrl != null && installationPhotoUrl.isNotEmpty) {
+        body['installationPhotoUrl'] = installationPhotoUrl;
+      }
+
+      final encodedId = Uri.encodeComponent(cleanId);
+      final url = '$baseUrl/api/technician/jobs/$encodedId/submit-report';
+      final encodedBody = jsonEncode(body);
+
+      debugPrint(
+        '[ApiService] PUT $url (payload: ${(encodedBody.length / 1024).toStringAsFixed(1)} KB)',
+      );
+
+      final response = await http
+          .put(Uri.parse(url), headers: headers, body: encodedBody)
+          .timeout(const Duration(seconds: 60));
+
+      debugPrint(
+        '[ApiService] PUT submit-report -> ${response.statusCode}: ${response.body}',
+      );
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return (success: true, error: null);
+      }
+
+      return (success: false, error: _extractServerError(response));
+    } on TimeoutException {
+      return (
+        success: false,
+        error:
+            'Waktu koneksi habis (timeout). Server Render sedang bangun atau sinyal lambat, coba kirim ulang.',
+      );
+    } catch (e) {
+      debugPrint('[ApiService] submitTechnicianReport error: $e');
+      return (success: false, error: 'Gagal terhubung ke server: $e');
+    }
+  }
+
+  /// Leader: Setujui laporan instalasi sesuai SOP
+  static Future<bool> approveReport({
+    required String customerId,
+    String? adminFeedback,
+  }) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final Map<String, dynamic> body = {};
+      if (adminFeedback != null) {
+        body['adminFeedback'] = adminFeedback;
+      }
+
+      final response = await http
+          .put(
+            Uri.parse('$baseUrl/api/admin/customers/$customerId/approve'),
+            headers: headers,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 45));
+
+      debugPrint('[ApiService] PUT approve -> ${response.statusCode}');
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] approveReport error: $e');
+      return false;
+    }
+  }
+
+  /// Leader: Minta revisi laporan instalasi ke teknisi
+  static Future<bool> requestRevision({
+    required String customerId,
+    required String revisionReason,
+  }) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final Map<String, dynamic> body = {'revisionReason': revisionReason};
+
+      final response = await http
+          .put(
+            Uri.parse(
+              '$baseUrl/api/admin/customers/$customerId/request-revision',
+            ),
+            headers: headers,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 45));
+
+      debugPrint('[ApiService] PUT request-revision -> ${response.statusCode}');
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] requestRevision error: $e');
+      return false;
+    }
+  }
+
+ // ==================== POSTER / BROSUR WEB ====================
+
+  /// Admin: Ambil data poster promo yang sedang aktif/nonaktif
+  static Future<PosterModel?> fetchPromoPoster() async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final response = await http
+          .get(Uri.parse('$baseUrl/api/admin/poster'), headers: headers)
+          .timeout(const Duration(seconds: 30));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded['success'] == true && decoded['data'] != null) {
+          final data = decoded['data'];
+          if (data is Map) {
+            // Jika imageUrl kosong, anggap belum ada poster yang diupload
+            final imgUrl = (data['imageUrl'] ?? data['image_url'] ?? '').toString().trim();
+            if (imgUrl.isEmpty) return null;
+            return PosterModel.fromJson(Map<String, dynamic>.from(data));
+          }
+        }
+      }
+      debugPrint('[ApiService] fetchPromoPoster status: ${response.statusCode}');
+    } catch (e) {
+      debugPrint('[ApiService] fetchPromoPoster error: $e');
+    }
+    return null;
+  }
+
+  /// Admin: Simpan / Update poster promo (URL gambar, judul, status aktif)
+  static Future<bool> savePromoPoster({
+    required String imageUrl,
+    required String title,
+    required bool isActive,
+  }) async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final body = {
+        'imageUrl': imageUrl,
+        'title': title,
+        'isActive': isActive,
+      };
+      final response = await http
+          .put(
+            Uri.parse('$baseUrl/api/admin/poster'),
+            headers: headers,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] savePromoPoster error: $e');
+      return false;
+    }
+  }
+
+  /// Admin: Hapus poster promo dari database
+  static Future<bool> deletePromoPoster() async {
+    try {
+      final baseUrl = await _getBaseUrl();
+      final headers = await _authHeaders();
+      final response = await http
+          .delete(
+            Uri.parse('$baseUrl/api/admin/poster'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 30));
+
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[ApiService] deletePromoPoster error: $e');
+      return false;
+    }
+  }
+}
+
+
+================================================================================
+FILE: lib/services/app_branding_service.dart
+================================================================================
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/constants.dart';
+
+/// Model preset ikon & nama aplikasi di Home Screen Android (sesuai AndroidManifest.xml).
+class LauncherIconPreset {
+  final String id;
+  final String label;
+  final String subtitle;
+
+  const LauncherIconPreset({
+    required this.id,
+    required this.label,
+    required this.subtitle,
+  });
+}
+
+/// Mengelola pengaturan identitas aplikasi (Nama Aplikasi, Logo, Alamat Kantor,
+/// serta Preset Ikon & Nama Home Screen Android) yang dapat diubah oleh role Admin
+/// dan tersinkron otomatis ke seluruh perangkat melalui Cloud Firestore
+/// (`app_settings/branding`) + cache lokal.
+class AppBrandingService extends ChangeNotifier {
+  static final AppBrandingService _instance = AppBrandingService._internal();
+  factory AppBrandingService() => _instance;
+  AppBrandingService._internal();
+
+  static const String _collectionName = 'app_settings';
+  static const String _docId = 'branding';
+
+  static const String _keyAppName = 'branding_app_name';
+  static const String _keyOfficeAddress = 'branding_office_address';
+  static const String _keyLogoBase64 = 'branding_logo_base64';
+  static const String _keyLauncherPreset = 'branding_launcher_preset';
+
+  static const MethodChannel _launcherChannel = MethodChannel(
+    'com.example.flutter_aplikasi/launcher_icon',
+  );
+
+  /// Daftar preset yang terdaftar di AndroidManifest.xml & MainActivity.kt
+  static const List<LauncherIconPreset> launcherPresets = [
+    LauncherIconPreset(
+      id: 'default',
+      label: 'Mi-Media Management',
+      subtitle: 'Ikon & nama bawaan aplikasi',
+    ),
+    LauncherIconPreset(
+      id: 'alt1',
+      label: 'Mi-Media Ops',
+      subtitle: 'Preset alternatif 1 (ic_launcher_alt1)',
+    ),
+    LauncherIconPreset(
+      id: 'alt2',
+      label: 'MMD Field',
+      subtitle: 'Preset alternatif 2 (ic_launcher_alt2)',
+    ),
+  ];
+
+  String _appName = AppConstants.appName;
+  String _officeAddress = '';
+  String? _logoBase64;
+  Uint8List? _logoBytes;
+  String _launcherPreset = 'default';
+
+StreamSubscription? _subscription;
+  bool _initialized = false;
+
+  String get appName =>
+      _appName.trim().isEmpty ? AppConstants.appName : _appName.trim();
+  String get officeAddress => _officeAddress.trim();
+  Uint8List? get logoBytes => _logoBytes;
+  bool get hasCustomLogo => _logoBytes != null && _logoBytes!.isNotEmpty;
+  String get launcherPreset => _launcherPreset;
+
+  String _normalizePreset(String? raw) {
+    final clean = (raw ?? '').trim().toLowerCase();
+    final exists = launcherPresets.any((p) => p.id == clean);
+    return exists ? clean : 'default';
+  }
+
+  /// Inisialisasi saat startup aplikasi:
+  /// 1. Muat cache lokal secara instan.
+  /// 2. Dengarkan perubahan real-time dari Firestore `app_settings/branding`.
+  Future<void> init() async {
+    if (_initialized) return;
+    _initialized = true;
+
+    await _loadFromLocalCache();
+    _listenToFirestore();
+  }
+
+  Future<void> _loadFromLocalCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cachedName = prefs.getString(_keyAppName);
+      final cachedAddress = prefs.getString(_keyOfficeAddress);
+      final cachedLogo = prefs.getString(_keyLogoBase64);
+      final cachedPreset = prefs.getString(_keyLauncherPreset);
+
+      if (cachedName != null && cachedName.trim().isNotEmpty) {
+        _appName = cachedName.trim();
+      }
+      if (cachedAddress != null) {
+        _officeAddress = cachedAddress.trim();
+      }
+      _launcherPreset = _normalizePreset(cachedPreset);
+      _setLogoBase64(cachedLogo);
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[AppBrandingService] Gagal baca cache lokal: $e');
+    }
+  }
+
+  void _listenToFirestore() {
+    try {
+      _subscription?.cancel();
+      _subscription = FirebaseFirestore.instance
+          .collection(_collectionName)
+          .doc(_docId)
+          .snapshots()
+          .listen(
+        (snapshot) {
+          if (!snapshot.exists || snapshot.data() == null) return;
+          final data = snapshot.data()!;
+          final remoteName = (data['appName'] ?? '').toString().trim();
+          final remoteAddress = (data['officeAddress'] ?? '').toString().trim();
+          final remoteLogo = data['logoBase64']?.toString();
+          final remotePreset = _normalizePreset(
+            data['launcherPreset']?.toString(),
+          );
+
+          final bool presetChanged = remotePreset != _launcherPreset;
+
+          _appName = remoteName.isEmpty ? AppConstants.appName : remoteName;
+          _officeAddress = remoteAddress;
+          _launcherPreset = remotePreset;
+          _setLogoBase64(remoteLogo);
+          _persistLocalCache();
+          notifyListeners();
+
+          if (presetChanged) {
+            _applyLauncherPresetNative(_launcherPreset);
+          }
+        },
+        onError: (e) {
+          debugPrint('[AppBrandingService] Firestore listener error: $e');
+        },
+      );
+    } catch (e) {
+      debugPrint('[AppBrandingService] Gagal mulai listener Firestore: $e');
+    }
+  }
+
+  void _setLogoBase64(String? b64) {
+    if (b64 == null || b64.trim().isEmpty) {
+      _logoBase64 = null;
+      _logoBytes = null;
+      return;
+    }
+    try {
+      final decoded = base64Decode(b64.trim());
+      if (decoded.isNotEmpty) {
+        _logoBase64 = b64.trim();
+        _logoBytes = decoded;
+      }
+    } catch (_) {
+      _logoBase64 = null;
+      _logoBytes = null;
+    }
+  }
+
+  Future<void> _persistLocalCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_keyAppName, _appName);
+      await prefs.setString(_keyOfficeAddress, _officeAddress);
+      await prefs.setString(_keyLauncherPreset, _launcherPreset);
+      if (_logoBase64 != null && _logoBase64!.isNotEmpty) {
+        await prefs.setString(_keyLogoBase64, _logoBase64!);
+      } else {
+        await prefs.remove(_keyLogoBase64);
+      }
+    } catch (e) {
+      debugPrint('[AppBrandingService] Gagal simpan cache lokal: $e');
+    }
+  }
+
+  /// Menerapkan preset ikon & nama Home Screen ke Android via MethodChannel.
+  Future<void> _applyLauncherPresetNative(String preset) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _launcherChannel.invokeMethod('setLauncherPreset', {
+        'preset': _normalizePreset(preset),
+      });
+    } catch (e) {
+      debugPrint('[AppBrandingService] Gagal ubah ikon launcher Android: $e');
+    }
+  }
+
+  /// Kompresi & resize logo (maks 384px) agar selalu ringan dan aman di bawah batas 1 MB Firestore.
+  static Uint8List? optimizeLogoBytes(Uint8List rawBytes) {
+    try {
+      final decoded = img.decodeImage(rawBytes);
+      if (decoded == null) return rawBytes;
+
+      final resized = decoded.width > 384
+          ? img.copyResize(decoded, width: 384)
+          : decoded;
+
+      final pngBytes = Uint8List.fromList(img.encodePng(resized, level: 6));
+      if (pngBytes.lengthInBytes <= 450 * 1024) {
+        return pngBytes;
+      }
+
+      // Fallback ke JPEG kualitas 85 jika PNG masih terlalu besar (> 450 KB)
+      return Uint8List.fromList(img.encodeJpg(resized, quality: 85));
+    } catch (_) {
+      return rawBytes;
+    }
+  }
+
+  /// Simpan pengaturan branding baru oleh Admin.
+  /// Mengembalikan `true` jika berhasil tersinkron ke Firestore.
+  Future<bool> saveBranding({
+    required String appName,
+    required String officeAddress,
+    Uint8List? newLogoBytes,
+    bool resetLogoToDefault = false,
+    String? launcherPreset,
+  }) async {
+    final cleanName =
+        appName.trim().isEmpty ? AppConstants.appName : appName.trim();
+    final cleanAddress = officeAddress.trim();
+    final nextPreset = launcherPreset != null
+        ? _normalizePreset(launcherPreset)
+        : _launcherPreset;
+
+    String? nextLogoBase64 = _logoBase64;
+    if (resetLogoToDefault) {
+      nextLogoBase64 = null;
+    } else if (newLogoBytes != null && newLogoBytes.isNotEmpty) {
+      final optimized = optimizeLogoBytes(newLogoBytes) ?? newLogoBytes;
+      nextLogoBase64 = base64Encode(optimized);
+    }
+
+    final bool shouldApplyNative = nextPreset != _launcherPreset;
+
+    _appName = cleanName;
+    _officeAddress = cleanAddress;
+    _launcherPreset = nextPreset;
+    _setLogoBase64(nextLogoBase64);
+    await _persistLocalCache();
+    notifyListeners();
+
+    if (shouldApplyNative) {
+      await _applyLauncherPresetNative(_launcherPreset);
+    }
+
+    try {
+      await FirebaseFirestore.instance
+          .collection(_collectionName)
+          .doc(_docId)
+          .set({
+        'appName': _appName,
+        'officeAddress': _officeAddress,
+        'logoBase64': _logoBase64,
+        'launcherPreset': _launcherPreset,
+        'updatedAtIso': DateTime.now().toIso8601String(),
+      }, SetOptions(merge: true));
+      return true;
+    } catch (e) {
+      debugPrint('[AppBrandingService] Gagal simpan ke Firestore: $e');
+      return false;
+    }
+  }
+
+  /// Kembalikan nama aplikasi, alamat kantor, logo, dan preset launcher ke bawaan awal.
+  Future<bool> resetToDefault() {
+    return saveBranding(
+      appName: AppConstants.appName,
+      officeAddress: '',
+      resetLogoToDefault: true,
+      launcherPreset: 'default',
+    );
+  }
+
+  /// Ambil bytes logo aktif (custom jika ada, atau fallback ke asset default)
+  /// untuk dipakai pada generator PDF STAB.
+  Future<Uint8List?> getLogoBytesForPdf() async {
+    if (_logoBytes != null && _logoBytes!.isNotEmpty) {
+      return _logoBytes;
+    }
+    try {
+      final data = await rootBundle.load('assets/images/logo_mimedia.png');
+      return data.buffer.asUint8List();
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Widget logo dinamis yang otomatis mengikuti perubahan logo dari [AppBrandingService].
+class AppBrandLogo extends StatelessWidget {
+  final double height;
+  final BoxFit fit;
+
+  const AppBrandLogo({
+    super.key,
+    required this.height,
+    this.fit = BoxFit.contain,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final branding = AppBrandingService();
+    return ListenableBuilder(
+      listenable: branding,
+      builder: (context, _) {
+        final bytes = branding.logoBytes;
+        if (bytes != null && bytes.isNotEmpty) {
+          return Image.memory(
+            bytes,
+            height: height,
+            fit: fit,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => Image.asset(
+              'assets/images/logo_mimedia.png',
+              height: height,
+              fit: fit,
+            ),
+          );
+        }
+        return Image.asset(
+          'assets/images/logo_mimedia.png',
+          height: height,
+          fit: fit,
+        );
+      },
+    );
+  }
+}
+
+================================================================================
+FILE: lib/services/auth_service.dart
+================================================================================
+import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import '../models/user_model.dart';
+import 'api_service.dart';
+import 'fcm_service.dart';
+
+class AuthService extends ChangeNotifier {
+  static final AuthService _instance = AuthService._internal();
+  factory AuthService() => _instance;
+  AuthService._internal();
+
+  static const String _usersCollection = 'app_users';
+  static const List<String> defaultTechnicianTeams = [
+    'Tim Alpha (Budi & Doni)',
+    'Tim Beta (Agus & Rian)',
+    'Tim Gamma (Eko & Fajar)',
+  ];
+
+  UserModel? _currentUser;
+  String? _lastError;
+
+  UserModel? get currentUser => _currentUser;
+  String? get lastError => _lastError;
+  bool get isAuthenticated => _currentUser != null;
+
+  UserRole _parseRole(String raw) {
+    switch (raw.trim().toLowerCase()) {
+      case 'admin':
+        return UserRole.admin;
+      case 'leader':
+        return UserRole.leader;
+      case 'technician':
+      case 'teknisi':
+      default:
+        return UserRole.technician;
+    }
+  }
+
+  String _normalizeUsername(String username) => username.trim().toLowerCase();
+
+  /// Hash deterministik ringan (tanpa menyimpan password mentah polos di Firestore).
+  String _hashPassword(String username, String password) {
+    final normalized = '${_normalizeUsername(username)}::$password::mmd_v1';
+    final bytes = utf8.encode(normalized);
+    int h1 = 0x811c9dc5;
+    int h2 = 0x1000193;
+    for (final b in bytes) {
+      h1 ^= b;
+      h1 = (h1 * 0x01000193) & 0xFFFFFFFF;
+      h2 ^= (b + 31);
+      h2 = (h2 * 0x85ebca6b) & 0xFFFFFFFF;
+    }
+    return 'v1_${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}';
+  }
+
+  /// Registrasi akun baru (Admin / Leader / Teknisi) ke Cloud Firestore (`app_users`).
+  Future<({bool success, String? error})> registerUser({
+    required String fullName,
+    required String username,
+    required String password,
+    required UserRole role,
+    String email = '',
+  }) async {
+    final cleanName = fullName.trim();
+    final cleanUsername = _normalizeUsername(username);
+    final cleanPassword = password.trim();
+    final cleanEmail = email.trim();
+
+    if (cleanName.isEmpty) {
+      return (success: false, error: 'Nama lengkap wajib diisi.');
+    }
+    if (cleanUsername.length < 3 || cleanUsername.contains(' ')) {
+      return (
+        success: false,
+        error: 'Username minimal 3 karakter dan tidak boleh mengandung spasi.',
+      );
+    }
+    if (cleanPassword.length < 6) {
+      return (success: false, error: 'Kata sandi minimal 6 karakter.');
+    }
+
+    try {
+      final docRef = FirebaseFirestore.instance
+          .collection(_usersCollection)
+          .doc(cleanUsername);
+      final existing = await docRef.get();
+      if (existing.exists) {
+        return (
+          success: false,
+          error: 'Username "$cleanUsername" sudah terdaftar. Pilih yang lain.',
+        );
+      }
+
+      final nowIso = DateTime.now().toIso8601String();
+      await docRef.set({
+        'id': 'usr_$cleanUsername',
+        'username': cleanUsername,
+        'fullName': cleanName,
+        'email': cleanEmail,
+        'role': role.name,
+        'teamName': role == UserRole.technician ? cleanName : null,
+        'passwordHash': _hashPassword(cleanUsername, cleanPassword),
+        'createdAtIso': nowIso,
+        'updatedAtIso': nowIso,
+      });
+
+      return (success: true, error: null);
+    } catch (e) {
+      debugPrint('[AuthService] registerUser error: $e');
+      return (
+        success: false,
+        error: 'Gagal mendaftar ke server. Periksa koneksi internet Anda.',
+      );
+    }
+  }
+
+  /// Login hybrid:
+  /// 1. Cek akun di Firestore (`app_users`) — mencakup user baru & user yang sudah ganti password.
+  /// 2. Jika belum ada di Firestore, fallback ke backend Go Fiber (`POST /api/auth/login`).
+  Future<UserModel?> login(
+    String username,
+    String password, {
+    UserRole? expectedRole,
+  }) async {
+    _lastError = null;
+    final cleanUsername = _normalizeUsername(username);
+    final cleanPassword = password.trim();
+
+    // 1. Cek Firestore terlebih dahulu
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection(_usersCollection)
+          .doc(cleanUsername)
+          .get();
+
+      if (snap.exists && snap.data() != null) {
+        final data = snap.data()!;
+        final storedHash = (data['passwordHash'] ?? '').toString();
+        final inputHash = _hashPassword(cleanUsername, cleanPassword);
+
+        if (storedHash != inputHash) {
+          _lastError = 'ID Pengguna atau kata sandi tidak sesuai.';
+          return null;
+        }
+
+        final role = _parseRole((data['role'] ?? '').toString());
+        if (expectedRole != null && role != expectedRole) {
+          _lastError = 'Akun tidak memiliki akses untuk peran ini.';
+          return null;
+        }
+
+        // Kosongkan bearer token lama agar ApiService menggunakan fallback X-API-Key
+        // atau tetap coba login backend secara senyap jika kebetulan akun juga ada di backend.
+        await ApiService.setAuthToken(null);
+
+        final rawTeam = (data['teamName'] ?? data['fullName'] ?? '')
+            .toString()
+            .trim();
+        final user = UserModel(
+          id: (data['id'] ?? 'usr_$cleanUsername').toString(),
+          username: cleanUsername,
+          password: '',
+          fullName: (data['fullName'] ?? cleanUsername).toString(),
+          role: role,
+          teamName: role == UserRole.technician && rawTeam.isNotEmpty
+              ? rawTeam
+              : null,
+          email: (data['email'] ?? '').toString(),
+        );
+
+        _currentUser = user;
+        await FcmService.subscribeToRole(user.role.name, user.teamName);
+        notifyListeners();
+        return user;
+      }
+    } catch (e) {
+      debugPrint('[AuthService] Firestore login check error: $e');
+    }
+
+    // 2. Fallback ke backend Go Fiber (POST /api/auth/login) untuk akun lama
+    final result = await ApiService.login(
+      username: username,
+      password: password,
+    );
+
+    if (!result.success || result.user == null) {
+      _lastError = result.error ?? 'ID Pengguna atau kata sandi tidak sesuai.';
+      return null;
+    }
+
+    final data = result.user!;
+    final role = _parseRole((data['role'] ?? '').toString());
+    if (expectedRole != null && role != expectedRole) {
+      await ApiService.setAuthToken(null);
+      _lastError = 'Akun tidak memiliki akses untuk peran ini.';
+      return null;
+    }
+
+    final team = (data['technicianTeam'] ?? data['teamName'] ?? '')
+        .toString()
+        .trim();
+
+    final user = UserModel(
+      id: (data['id'] ?? '').toString(),
+      username: (data['username'] ?? cleanUsername).toString(),
+      password: '',
+      fullName: (data['fullName'] ?? '').toString(),
+      role: role,
+      teamName: team.isNotEmpty ? team : null,
+      email: (data['email'] ?? '').toString(),
+    );
+
+    _currentUser = user;
+    await FcmService.subscribeToRole(user.role.name, user.teamName);
+    notifyListeners();
+    return user;
+  }
+
+  /// Ganti kata sandi untuk user yang sedang login (berlaku untuk semua role: Admin/Leader/Teknisi).
+  Future<({bool success, String? error})> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = _currentUser;
+    if (user == null) {
+      return (success: false, error: 'Sesi login tidak ditemukan.');
+    }
+
+    final cleanCurrent = currentPassword.trim();
+    final cleanNew = newPassword.trim();
+    final cleanUsername = _normalizeUsername(user.username);
+
+    if (cleanCurrent.isEmpty) {
+      return (success: false, error: 'Kata sandi lama wajib diisi.');
+    }
+    if (cleanNew.length < 6) {
+      return (success: false, error: 'Kata sandi baru minimal 6 karakter.');
+    }
+    if (cleanNew == cleanCurrent) {
+      return (
+        success: false,
+        error: 'Kata sandi baru tidak boleh sama dengan kata sandi lama.',
+      );
+    }
+
+    try {
+      final docRef = FirebaseFirestore.instance
+          .collection(_usersCollection)
+          .doc(cleanUsername);
+      final snap = await docRef.get();
+
+      if (snap.exists && snap.data() != null) {
+        final storedHash = (snap.data()!['passwordHash'] ?? '').toString();
+        if (storedHash != _hashPassword(cleanUsername, cleanCurrent)) {
+          return (success: false, error: 'Kata sandi lama tidak sesuai.');
+        }
+
+        await docRef.set({
+          'passwordHash': _hashPassword(cleanUsername, cleanNew),
+          'updatedAtIso': DateTime.now().toIso8601String(),
+        }, SetOptions(merge: true));
+        return (success: true, error: null);
+      }
+
+      // Jika akun berasal dari backend Go Fiber lama, verifikasi password lama dulu ke backend
+      final verify = await ApiService.login(
+        username: user.username,
+        password: cleanCurrent,
+      );
+      if (!verify.success) {
+        return (success: false, error: 'Kata sandi lama tidak sesuai.');
+      }
+
+      // Simpan akun & password baru ke Firestore agar login berikutnya langsung memakai password baru
+      await docRef.set({
+        'id': user.id.isNotEmpty ? user.id : 'usr_$cleanUsername',
+        'username': cleanUsername,
+        'fullName': user.fullName.isNotEmpty ? user.fullName : user.username,
+        'email': user.email,
+        'role': user.role.name,
+        'teamName': user.teamName,
+        'passwordHash': _hashPassword(cleanUsername, cleanNew),
+        'updatedAtIso': DateTime.now().toIso8601String(),
+      }, SetOptions(merge: true));
+
+      return (success: true, error: null);
+    } catch (e) {
+      debugPrint('[AuthService] changePassword error: $e');
+      return (
+        success: false,
+        error: 'Gagal mengganti kata sandi. Periksa koneksi internet Anda.',
+      );
+    }
+  }
+
+  /// Ambil daftar semua teknisi terdaftar dari Firestore (`role == 'technician'`)
+  /// digabung dengan daftar tim bawaan agar Leader dapat memilih berapa saja.
+  static Future<List<String>> fetchAvailableTechnicians() async {
+    final result = <String>[];
+    final seenLower = <String>{};
+
+    void addUnique(String raw) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return;
+      final lower = trimmed.toLowerCase();
+      if (seenLower.add(lower)) {
+        result.add(trimmed);
+      }
+    }
+
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection(_usersCollection)
+          .where('role', isEqualTo: UserRole.technician.name)
+          .get();
+
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final name = (data['teamName'] ?? data['fullName'] ?? data['username'] ?? '')
+            .toString()
+            .trim();
+        addUnique(name);
+      }
+    } catch (e) {
+      debugPrint('[AuthService] fetchAvailableTechnicians error: $e');
+    }
+
+    for (final team in defaultTechnicianTeams) {
+      addUnique(team);
+    }
+
+    return result;
+  }
+
+  /// Ambil seluruh akun user terdaftar di Firestore (`app_users`) untuk dikelola Admin.
+  Future<List<UserModel>> fetchAllUsers() async {
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection(_usersCollection)
+          .get();
+
+      final users = <UserModel>[];
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final username = (data['username'] ?? doc.id).toString().trim();
+        final role = _parseRole((data['role'] ?? '').toString());
+        final rawTeam = (data['teamName'] ?? '').toString().trim();
+
+        users.add(
+          UserModel(
+            id: (data['id'] ?? 'usr_$username').toString(),
+            username: username,
+            password: '',
+            fullName: (data['fullName'] ?? username).toString().trim(),
+            role: role,
+            teamName: rawTeam.isNotEmpty ? rawTeam : null,
+            email: (data['email'] ?? '').toString().trim(),
+          ),
+        );
+      }
+
+      users.sort((a, b) {
+        final roleCmp = a.role.index.compareTo(b.role.index);
+        if (roleCmp != 0) return roleCmp;
+        return a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase());
+      });
+      return users;
+    } catch (e) {
+      debugPrint('[AuthService] fetchAllUsers error: $e');
+      return [];
+    }
+  }
+
+  /// Admin: Reset kata sandi user mana saja tanpa perlu kata sandi lama.
+  Future<({bool success, String? error})> adminResetPassword({
+    required String username,
+    required String newPassword,
+  }) async {
+    final cleanUsername = _normalizeUsername(username);
+    final cleanNew = newPassword.trim();
+
+    if (cleanUsername.isEmpty) {
+      return (success: false, error: 'Username tidak valid.');
+    }
+    if (cleanNew.length < 6) {
+      return (success: false, error: 'Kata sandi baru minimal 6 karakter.');
+    }
+
+    try {
+      final docRef = FirebaseFirestore.instance
+          .collection(_usersCollection)
+          .doc(cleanUsername);
+      final snap = await docRef.get();
+      if (!snap.exists) {
+        return (success: false, error: 'Akun "$cleanUsername" tidak ditemukan.');
+      }
+
+      await docRef.set({
+        'passwordHash': _hashPassword(cleanUsername, cleanNew),
+        'updatedAtIso': DateTime.now().toIso8601String(),
+      }, SetOptions(merge: true));
+      return (success: true, error: null);
+    } catch (e) {
+      debugPrint('[AuthService] adminResetPassword error: $e');
+      return (
+        success: false,
+        error: 'Gagal mereset kata sandi. Periksa koneksi internet Anda.',
+      );
+    }
+  }
+
+  /// Admin: Hapus akun user terdaftar di Firestore (`app_users`).
+  Future<({bool success, String? error})> adminDeleteUser(
+    String username,
+  ) async {
+    final cleanUsername = _normalizeUsername(username);
+    final currentUsername = _currentUser != null
+        ? _normalizeUsername(_currentUser!.username)
+        : '';
+
+    if (cleanUsername.isEmpty) {
+      return (success: false, error: 'Username tidak valid.');
+    }
+    if (cleanUsername == currentUsername) {
+      return (
+        success: false,
+        error: 'Anda tidak dapat menghapus akun yang sedang digunakan login.',
+      );
+    }
+
+    try {
+      await FirebaseFirestore.instance
+          .collection(_usersCollection)
+          .doc(cleanUsername)
+          .delete();
+      return (success: true, error: null);
+    } catch (e) {
+      debugPrint('[AuthService] adminDeleteUser error: $e');
+      return (
+        success: false,
+        error: 'Gagal menghapus akun. Periksa koneksi internet Anda.',
+      );
+    }
+  }
+
+  Future<void> logout() async {
+    await FcmService.unsubscribeAll();
+
+    _currentUser = null;
+    _lastError = null;
+    notifyListeners();
+    await ApiService.logout();
+  }
+}
+
+
+================================================================================
+FILE: lib/services/customer_repository.dart
+================================================================================
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import '../models/customer_model.dart';
+import '../models/package_model.dart';
+import '../utils/constants.dart';
+import 'api_service.dart';
+import 'settings_service.dart';
+
+class CustomerRepository extends ChangeNotifier {
+  static final CustomerRepository _instance = CustomerRepository._internal();
+  factory CustomerRepository() => _instance;
+  CustomerRepository._internal();
+
+  final List<CustomerModel> _customers = [];
+  final List<PackageModel> _packages = [];
+  Timer? _refreshTimer;
+  bool _isLoading = false;
+  bool _isLoadingPackages = false;
+  String? _lastError;
+  String? _activeTechnicianName;
+
+  List<CustomerModel> get allCustomers => List.unmodifiable(_customers);
+  List<CustomerModel> get customers => allCustomers;
+  List<PackageModel> get packages => List.unmodifiable(_packages);
+  bool get isLoading => _isLoading;
+  bool get isLoadingPackages => _isLoadingPackages;
+  String? get lastError => _lastError;
+
+  // ==================== PENGATURAN BACKEND ====================
+
+  /// URL backend yang sedang dipakai (dari cache SettingsService).
+  String get baseUrl => SettingsService().getApiBaseUrlSync();
+
+  /// Simpan URL backend baru (dipakai untuk semua request API berikutnya).
+  Future<void> setBaseUrl(String url) async {
+    await SettingsService().setApiBaseUrl(url);
+    notifyListeners();
+  }
+
+  // ==================== FETCH DATA DARI API ====================
+
+  /// Alias dari [fetchAllCustomers] untuk dipakai di dashboard Admin/Leader.
+  Future<void> fetchCustomers() => fetchAllCustomers();
+
+  /// Admin: Ambil semua paket (aktif & nonaktif) dari server.
+  Future<void> fetchPackages() async {
+    _isLoadingPackages = true;
+    notifyListeners();
+
+    try {
+      final remotePackages = await ApiService.fetchAdminPackages();
+      _packages
+        ..clear()
+        ..addAll(remotePackages);
+      _lastError = null;
+      debugPrint('[CustomerRepository] Loaded ${_packages.length} packages');
+    } catch (e) {
+      _lastError = e.toString().replaceFirst('Exception: ', '');
+      debugPrint('[CustomerRepository] Gagal fetch paket: $e');
+    } finally {
+      _isLoadingPackages = false;
+      notifyListeners();
+    }
+  }
+
+  /// Admin: Tambah paket baru.
+  Future<bool> addPackage({
+    required String name,
+    required int speedMbps,
+    required num price,
+    String description = '',
+    List<String> features = const [],
+    bool isActive = true,
+    bool isPopular = false,
+    bool isPromo = false,
+  }) async {
+    final pkg = PackageModel(
+      id: '',
+      name: name,
+      speed: PackageModel.formatSpeedLabel(speedMbps),
+      description: description,
+      features: features,
+      price: price.round(),
+      isActive: isActive,
+      isPopular: isPopular,
+      isPromo: isPromo,
+    );
+    final success = await ApiService.createPackage(pkg);
+    if (success) await fetchPackages();
+    return success;
+  }
+
+  /// Admin: Ubah data paket.
+  Future<bool> updatePackage({
+    required String id,
+    required String name,
+    required int speedMbps,
+    required num price,
+    String description = '',
+    List<String> features = const [],
+    bool isActive = true,
+    bool? isPopular,
+    bool? isPromo,
+  }) async {
+    PackageModel? existing;
+    for (final p in _packages) {
+      if (p.id == id) {
+        existing = p;
+        break;
+      }
+    }
+    final pkg = PackageModel(
+      id: id,
+      name: name,
+      speed: PackageModel.formatSpeedLabel(speedMbps),
+      description: description,
+      features: features,
+      price: price.round(),
+      isActive: isActive,
+      isPopular: isPopular ?? existing?.isPopular ?? false,
+      isPromo: isPromo ?? existing?.isPromo ?? false,
+    );
+    final success = await ApiService.updatePackage(pkg);
+    if (success) await fetchPackages();
+    return success;
+  }
+
+  /// Admin: Hapus paket.
+  Future<bool> deletePackage(String packageId) async {
+    final success = await ApiService.deletePackage(packageId);
+    if (success) await fetchPackages();
+    return success;
+  }
+
+  /// Admin: Hapus data pelanggan.
+  Future<bool> deleteCustomer(String customerId) async {
+    final success = await ApiService.deleteCustomer(customerId);
+    if (success) {
+      _customers.removeWhere((c) => c.id == customerId);
+      notifyListeners();
+      await fetchAllCustomers();
+    }
+    return success;
+  }
+
+  /// Admin: Ganti paket pelanggan berdasarkan ID paket.
+  Future<bool> updateCustomerPackage(
+    String customerId,
+    String newPackageId,
+  ) async {
+    CustomerModel? customer;
+    for (final c in _customers) {
+      if (c.id == customerId) {
+        customer = c;
+        break;
+      }
+    }
+    if (customer == null) return false;
+
+    if (_packages.isEmpty) await fetchPackages();
+
+    PackageModel? pkg;
+    for (final p in _packages) {
+      if (p.id == newPackageId) {
+        pkg = p;
+        break;
+      }
+    }
+    if (pkg == null) return false;
+
+    return changeCustomerPackage(
+      customer: customer,
+      newPackageId: pkg.id,
+    );
+  }
+
+  /// Leader: Assign teknisi & jadwal (alias dari [scheduleAndAssignTechnician]).
+  Future<bool> assignTechnician({
+    required String customerId,
+    required String technicianName,
+    required DateTime scheduledDate,
+    required String timeSlot,
+    String? adminNotes,
+  }) {
+    return scheduleAndAssignTechnician(
+      customerId: customerId,
+      scheduledDate: scheduledDate,
+      scheduledTimeSlot: timeSlot,
+      assignedTechnician: technicianName,
+      adminNotes: (adminNotes == null || adminNotes.isEmpty) ? null : adminNotes,
+    );
+  }
+
+  Future<void> fetchAllCustomers() async {
+    _activeTechnicianName = null;
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      final remoteCustomers = await ApiService.fetchAllCustomers();
+      _customers
+        ..clear()
+        ..addAll(remoteCustomers);
+      _lastError = null;
+      debugPrint('[CustomerRepository] Loaded ${_customers.length} customers');
+    } catch (e) {
+      _lastError = e.toString().replaceFirst('Exception: ', '');
+      debugPrint('[CustomerRepository] Gagal fetch dari API: $e');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> fetchJobsForTechnician(String technicianName) async {
+    _activeTechnicianName = technicianName;
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      // Ambil semua pelanggan terlebih dahulu agar penugasan multi-teknisi
+      // (format "Teknisi A, Teknisi B") tetap terbaca di setiap HP teknisi.
+      List<CustomerModel> jobs;
+      try {
+        final allCustomers = await ApiService.fetchAllCustomers();
+        jobs = _filterJobsForTechnician(allCustomers, technicianName);
+      } catch (_) {
+        jobs = await ApiService.fetchJobsForTechnician(technicianName);
+      }
+      _customers
+        ..clear()
+        ..addAll(jobs);
+      _lastError = null;
+      debugPrint(
+        '[CustomerRepository] Loaded ${jobs.length} jobs for $technicianName',
+      );
+    } catch (e) {
+      _lastError = e.toString().replaceFirst('Exception: ', '');
+      debugPrint('[CustomerRepository] Gagal fetch jobs: $e');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  void startAutoRefresh({String? technicianName}) {
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (technicianName != null) {
+        fetchJobsForTechnician(technicianName);
+      } else {
+        fetchAllCustomers();
+      }
+    });
+  }
+
+  void stopAutoRefresh() {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+  }
+
+  // ==================== QUERY / FILTER ====================
+
+  List<CustomerModel> getCustomersByStatus(CustomerStatus status) {
+    return _customers.where((c) => c.status == status).toList();
+  }
+
+  List<CustomerModel> getJobsForTechnician(String technicianName) {
+    return _filterJobsForTechnician(_customers, technicianName);
+  }
+
+  List<CustomerModel> _filterJobsForTechnician(
+    List<CustomerModel> source,
+    String technicianName,
+  ) {
+    final target = technicianName.trim().toLowerCase();
+    if (target.isEmpty) return [];
+
+    return source.where((c) {
+      final isValidStatus = c.status == CustomerStatus.dijadwalkan ||
+          c.status == CustomerStatus.progresInstalasi ||
+          c.status == CustomerStatus.menungguVerifikasi ||
+          c.status == CustomerStatus.selesai;
+      if (!isValidStatus || c.assignedTechnician == null) return false;
+
+      final assignedRaw = c.assignedTechnician!.trim().toLowerCase();
+      if (assignedRaw.isEmpty) return false;
+
+      final parts = assignedRaw
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty);
+
+      for (final part in parts) {
+        if (part == target || part.contains(target) || target.contains(part)) {
+          return true;
+        }
+      }
+      return assignedRaw.contains(target);
+    }).toList();
+  }
+
+  CustomerModel? findByCodeOrPhone(String query) {
+    final cleanQuery = query.trim().toLowerCase();
+    try {
+      return _customers.firstWhere(
+        (c) =>
+            c.registrationCode.toLowerCase() == cleanQuery ||
+            c.phoneNumber.replaceAll('-', '').contains(cleanQuery),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ==================== WORKFLOW METHODS (PANGGIL API) ====================
+
+  /// Admin: Ganti paket pelanggan kapan saja sebelum lunas tanpa mengubah status lain
+  Future<bool> changeCustomerPackage({
+    required CustomerModel customer,
+    required String newPackageId,
+  }) async {
+    return verifyPackageAndPayment(
+      customerId: customer.id,
+      isPackageVerified: customer.isPackageVerified,
+      paymentStatus: customer.paymentStatus,
+      paymentMethod: customer.paymentMethod,
+      updatedPackageId: newPackageId,
+    );
+  }
+
+  /// Admin: Approve pendaftaran awal ATAU update status pembayaran di tahap akhir
+  Future<bool> verifyPackageAndPayment({
+    required String customerId,
+    required bool isPackageVerified,
+    required PaymentStatus paymentStatus,
+    String? updatedPackageId,
+    String? paymentMethod,
+  }) async {
+    final success = await ApiService.verifyPayment(
+      customerId: customerId,
+      paymentStatus: paymentStatus.name,
+      isPackageVerified: isPackageVerified,
+      paymentMethod: paymentMethod,
+      updatedPackageId: updatedPackageId,
+    );
+
+    if (success) {
+      await fetchAllCustomers();
+    }
+
+    return success;
+  }
+
+  /// Leader: Jadwalkan & assign teknisi (tanpa perlu menunggu lunas)
+  Future<bool> scheduleAndAssignTechnician({
+    required String customerId,
+    required DateTime scheduledDate,
+    required String scheduledTimeSlot,
+    required String assignedTechnician,
+    String? adminNotes,
+  }) async {
+    final formattedDate =
+        '${scheduledDate.year}-${scheduledDate.month.toString().padLeft(2, '0')}-${scheduledDate.day.toString().padLeft(2, '0')}';
+
+    final success = await ApiService.scheduleTechnician(
+      customerId: customerId,
+      scheduledDate: formattedDate,
+      scheduledTimeSlot: scheduledTimeSlot,
+      assignedTechnician: assignedTechnician,
+      adminNotes: adminNotes,
+    );
+
+    if (success) {
+      await fetchAllCustomers();
+    }
+    return success;
+  }
+
+  Future<void> _refreshAfterTechnicianAction() async {
+    if (_activeTechnicianName != null && _activeTechnicianName!.isNotEmpty) {
+      await fetchJobsForTechnician(_activeTechnicianName!);
+    } else {
+      await fetchAllCustomers();
+    }
+  }
+
+  /// Teknisi: Mulai instalasi
+  Future<bool> startInstallation(String customerId) async {
+    final success = await ApiService.startInstallation(customerId);
+    if (success) {
+      await _refreshAfterTechnicianAction();
+    }
+    return success;
+  }
+
+  /// Teknisi: Submit laporan ke Leader
+  Future<({bool success, String? error})> submitTechnicianReport({
+    required String customerId,
+    required String modemSerialNumber,
+    required String odpPortUsed,
+    required double opticalAttenuationDbm,
+    String? installationPhotoUrl,
+  }) async {
+    if (opticalAttenuationDbm < -25.5 || opticalAttenuationDbm > -14.0) {
+      return (
+        success: false,
+        error: 'Nilai redaman harus di antara -25.5 dBm hingga -14.0 dBm.',
+      );
+    }
+
+    final result = await ApiService.submitTechnicianReport(
+      customerId: customerId,
+      modemSerialNumber: modemSerialNumber,
+      odpPortUsed: odpPortUsed,
+      opticalAttenuationDbm: opticalAttenuationDbm,
+      installationPhotoUrl: installationPhotoUrl,
+    );
+
+    if (result.success) {
+      _lastError = null;
+      await _refreshAfterTechnicianAction();
+    } else {
+      _lastError = result.error;
+    }
+    return result;
+  }
+
+  /// Leader: Approve laporan teknisi (sesuai SOP -> status Selesai)
+  Future<bool> approveInstallationReport(
+    String customerId, {
+    String? adminFeedback,
+  }) async {
+    final success = await ApiService.approveReport(
+      customerId: customerId,
+      adminFeedback: adminFeedback,
+    );
+
+    if (success) {
+      await fetchAllCustomers();
+    }
+    return success;
+  }
+
+  /// Leader: Minta revisi laporan teknisi
+  Future<bool> requestRevisionForReport(
+    String customerId, {
+    required String revisionReason,
+  }) async {
+    final success = await ApiService.requestRevision(
+      customerId: customerId,
+      revisionReason: revisionReason,
+    );
+
+    if (success) {
+      await fetchAllCustomers();
+    }
+    return success;
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+}
+
+================================================================================
+FILE: lib/services/fcm_service.dart
+================================================================================
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class FcmService {
+  static final FirebaseMessaging _messaging = FirebaseMessaging.instance;
+  static final FlutterLocalNotificationsPlugin _localNotifications =
+      FlutterLocalNotificationsPlugin();
+
+  static const String _subscribedTopicsPrefKey = 'fcm_subscribed_topics';
+
+  static String? _activeRole;
+  static String? _activeTechnicianName;
+
+  static Future<void> initialize() async {
+    await _messaging.requestPermission(alert: true, badge: true, sound: true);
+
+    const AndroidInitializationSettings androidSettings =
+        AndroidInitializationSettings('@mipmap/ic_launcher');
+    const DarwinInitializationSettings iosSettings =
+        DarwinInitializationSettings();
+
+    await _localNotifications.initialize(
+      const InitializationSettings(android: androidSettings, iOS: iosSettings),
+      onDidReceiveNotificationResponse: (details) {
+        debugPrint(
+          '[FcmService] Local notification tapped, payload: ${details.payload}',
+        );
+      },
+    );
+
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      _showLocalNotification(message);
+    });
+
+    FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+      _handleNotificationTap(message);
+    });
+
+    final RemoteMessage? initialMessage = await _messaging.getInitialMessage();
+    if (initialMessage != null) {
+      _handleNotificationTap(initialMessage);
+    }
+  }
+
+  /// Filter foreground untuk multi-teknisi: jika payload memuat `assignedTechnician`
+  /// (misalnya "Budi Santoso, Andi Pratama"), hanya tampilkan notifikasi di HP
+  /// teknisi yang termasuk dalam daftar tersebut.
+  static bool _shouldDisplayForActiveUser(RemoteMessage message) {
+    if (_activeRole != 'technician' ||
+        _activeTechnicianName == null ||
+        _activeTechnicianName!.trim().isEmpty) {
+      return true;
+    }
+
+    final rawAssigned = (message.data['assignedTechnician'] ??
+            message.data['technicianName'] ??
+            message.data['technicians'] ??
+            '')
+        .toString()
+        .trim();
+    if (rawAssigned.isEmpty) return true;
+
+    final myName = _activeTechnicianName!.trim().toLowerCase();
+    final mySlug = _slugifyTechnicianName(myName);
+
+    final assignedList = rawAssigned
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .where((e) => e.isNotEmpty);
+
+    for (final item in assignedList) {
+      if (item == myName ||
+          item.contains(myName) ||
+          myName.contains(item) ||
+          _slugifyTechnicianName(item) == mySlug) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static Future<void> _showLocalNotification(RemoteMessage message) async {
+    if (!_shouldDisplayForActiveUser(message)) return;
+
+    final RemoteNotification? notification = message.notification;
+    if (notification != null) {
+      await _localNotifications.show(
+        notification.hashCode,
+        notification.title,
+        notification.body,
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'mimedia_ops_channel',
+            'Operasional Mi-Media',
+            channelDescription: 'Notifikasi tugas dan pendaftaran',
+            importance: Importance.max,
+            priority: Priority.high,
+          ),
+          iOS: DarwinNotificationDetails(),
+        ),
+        payload: message.data['customerId']?.toString(),
+      );
+    }
+  }
+
+  static void _handleNotificationTap(RemoteMessage message) {
+    debugPrint(
+      '[FcmService] Notifikasi di-tap dengan customerId: ${message.data['customerId']}',
+    );
+  }
+
+  /// Subscribe ke topic role + topic personal teknisi (mendukung tim bawaan maupun
+  /// teknisi baru hasil registrasi serta penugasan multi-teknisi).
+  static Future<void> subscribeToRole(String role, String? teamName) async {
+    await unsubscribeAll();
+
+    _activeRole = role.trim().toLowerCase();
+    _activeTechnicianName = teamName?.trim();
+
+    final topicsToSubscribe = <String>{'role-${_activeRole!}'};
+
+    if (_activeRole == 'technician' &&
+        _activeTechnicianName != null &&
+        _activeTechnicianName!.isNotEmpty) {
+      topicsToSubscribe.addAll(
+        topicsForAssignedTechnicians(_activeTechnicianName!),
+      );
+    }
+
+    for (final topic in topicsToSubscribe) {
+      try {
+        await _messaging.subscribeToTopic(topic);
+        debugPrint('[FcmService] Subscribed to topic: $topic');
+      } catch (e) {
+        debugPrint('[FcmService] Gagal subscribe topic $topic: $e');
+      }
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _subscribedTopicsPrefKey,
+        topicsToSubscribe.toList(),
+      );
+    } catch (_) {}
+  }
+
+  /// Unsubscribe semua topic statis maupun topic dinamis teknisi (`tech-*`) saat logout.
+  static Future<void> unsubscribeAll() async {
+    final topics = <String>{
+      'role-admin',
+      'role-leader',
+      'role-technician',
+      'team-alpha',
+      'team-beta',
+      'team-gamma',
+    };
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_subscribedTopicsPrefKey) ?? [];
+      topics.addAll(saved);
+      await prefs.remove(_subscribedTopicsPrefKey);
+    } catch (_) {}
+
+    for (final topic in topics) {
+      try {
+        await _messaging.unsubscribeFromTopic(topic);
+      } catch (_) {}
+    }
+
+    _activeRole = null;
+    _activeTechnicianName = null;
+  }
+
+  /// Mengubah string penugasan teknisi (termasuk multi-teknisi dipisah koma,
+  /// misal `"Budi Santoso, Tim Alpha (Budi & Doni)"`) menjadi daftar topic FCM valid.
+  static List<String> topicsForAssignedTechnicians(String assignedTechnician) {
+    final topics = <String>{};
+    final parts = assignedTechnician
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty);
+
+    for (final name in parts) {
+      final lower = name.toLowerCase();
+      if (lower.contains('alpha')) {
+        topics.add('team-alpha');
+      } else if (lower.contains('beta')) {
+        topics.add('team-beta');
+      } else if (lower.contains('gamma')) {
+        topics.add('team-gamma');
+      }
+
+      final slug = _slugifyTechnicianName(name);
+      if (slug.isNotEmpty) {
+        topics.add('tech-$slug');
+      }
+    }
+    return topics.toList();
+  }
+
+  /// Menghasilkan slug aman untuk nama topic FCM (`[a-z0-9-]`).
+  static String _slugifyTechnicianName(String raw) {
+    final cleaned = raw
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    if (cleaned.length > 48) {
+      return cleaned.substring(0, 48);
+    }
+    return cleaned;
+  }
+}
+
+
+================================================================================
+FILE: lib/services/geo_calculation_service.dart
+================================================================================
+import 'dart:math';
+import '../models/odp_model.dart';
+
+class GeoCalculationService {
+  // Titik ODP contoh milik PT Mitra Media Data di area operasional
+  static final List<OdpPoint> registeredOdpList = [
+    OdpPoint(
+      id: 'odp_1',
+      code: 'ODP-MMD-PST-01',
+      locationName: 'Simpang Tiga Jl. Pemuda',
+      latitude: -6.200000,
+      longitude: 106.816666,
+      totalPorts: 8,
+      usedPorts: 3,
+    ),
+    OdpPoint(
+      id: 'odp_2',
+      code: 'ODP-MMD-BRT-02',
+      locationName: 'Perumahan Griya Indah Blok A',
+      latitude: -6.208500,
+      longitude: 106.819200,
+      totalPorts: 16,
+      usedPorts: 10,
+    ),
+    OdpPoint(
+      id: 'odp_3',
+      code: 'ODP-MMD-TMR-03',
+      locationName: 'Depan Alfamart Boulevard',
+      latitude: -6.195200,
+      longitude: 106.825100,
+      totalPorts: 8,
+      usedPorts: 5,
+    ),
+    OdpPoint(
+      id: 'odp_4',
+      code: 'ODP-MMD-SLT-04',
+      locationName: 'Pertigaan Sukamaju Rt 03',
+      latitude: -6.214000,
+      longitude: 106.810500,
+      totalPorts: 16,
+      usedPorts: 15, // Hampir penuh
+    ),
+  ];
+
+  /// Menghitung jarak antara 2 koordinat (Haversine Formula) dalam meter
+  static double calculateDistanceInMeters(
+    double lat1,
+    double lon1,
+    double lat2,
+    double lon2,
+  ) {
+    const double earthRadiusKm = 6371.0;
+
+    final double dLat = _toRadians(lat2 - lat1);
+    final double dLon = _toRadians(lon2 - lon1);
+
+    final double a = sin(dLat / 2) * sin(dLat / 2) +
+        cos(_toRadians(lat1)) *
+            cos(_toRadians(lat2)) *
+            sin(dLon / 2) *
+            sin(dLon / 2);
+
+    final double c = 2 * atan2(sqrt(a), sqrt(1 - a));
+    final double distanceKm = earthRadiusKm * c;
+
+    return distanceKm * 1000.0; // Konversi ke meter
+  }
+
+  static double _toRadians(double degree) {
+    return degree * (pi / 180.0);
+  }
+
+  /// Mencari ODP terdekat dan menghitung jaraknya
+  static Map<String, dynamic> findNearestOdp(double customerLat, double customerLon) {
+    OdpPoint? nearestOdp;
+    double minDistance = double.infinity;
+
+    for (final odp in registeredOdpList) {
+      final double distance = calculateDistanceInMeters(
+        customerLat,
+        customerLon,
+        odp.latitude,
+        odp.longitude,
+      );
+
+      if (distance < minDistance) {
+        minDistance = distance;
+        nearestOdp = odp;
+      }
+    }
+
+    return {
+      'odp': nearestOdp,
+      'distanceMeters': minDistance,
+      'isCovered': minDistance <= 250.0, // Maksimal standar tarikan kabel drop core
+      'isOptimal': minDistance <= 150.0,
+    };
+  }
+}
+
+
+================================================================================
+FILE: lib/services/native_ftth_engine.dart
+================================================================================
+import 'dart:ffi';
+import 'dart:io';
+import 'dart:math';
+
+typedef _HaversineNative = Double Function(Double, Double, Double, Double);
+typedef _HaversineDart = double Function(double, double, double, double);
+
+typedef _EstimateAttenuationNative = Double Function(Double, Double, Int32);
+typedef _EstimateAttenuationDart = double Function(double, double, int);
+
+typedef _IsAcceptableNative = Int32 Function(Double);
+typedef _IsAcceptableDart = int Function(double);
+
+/// Bridge FFI ke library C++ native (`libftth_engine.so`) pada smartphone Android.
+/// Memiliki fallback Dart otomatis jika dijalankan pada lingkungan test/non-native.
+class NativeFtthEngine {
+  static final NativeFtthEngine _instance = NativeFtthEngine._internal();
+  factory NativeFtthEngine() => _instance;
+
+  DynamicLibrary? _lib;
+  _HaversineDart? _haversine;
+  _EstimateAttenuationDart? _estimateAttenuation;
+  _IsAcceptableDart? _isAcceptable;
+
+  NativeFtthEngine._internal() {
+    _loadNativeLibrary();
+  }
+
+  bool get isNativeLoaded => _lib != null;
+
+  void _loadNativeLibrary() {
+    if (!Platform.isAndroid) return;
+
+    try {
+      final lib = DynamicLibrary.open('libftth_engine.so');
+      _haversine = lib
+          .lookup<NativeFunction<_HaversineNative>>('ftth_haversine_meters')
+          .asFunction<_HaversineDart>();
+      _estimateAttenuation = lib
+          .lookup<NativeFunction<_EstimateAttenuationNative>>(
+            'ftth_estimate_attenuation_dbm',
+          )
+          .asFunction<_EstimateAttenuationDart>();
+      _isAcceptable = lib
+          .lookup<NativeFunction<_IsAcceptableNative>>(
+            'ftth_is_attenuation_acceptable',
+          )
+          .asFunction<_IsAcceptableDart>();
+      _lib = lib;
+    } catch (_) {
+      _lib = null;
+    }
+  }
+
+  double calculateDistanceMeters(
+    double lat1,
+    double lon1,
+    double lat2,
+    double lon2,
+  ) {
+    if (_haversine != null) {
+      return _haversine!(lat1, lon1, lat2, lon2);
+    }
+
+    const double earthRadiusKm = 6371.0;
+    final double dLat = (lat2 - lat1) * (pi / 180.0);
+    final double dLon = (lon2 - lon1) * (pi / 180.0);
+    final double a = sin(dLat / 2) * sin(dLat / 2) +
+        cos(lat1 * (pi / 180.0)) *
+            cos(lat2 * (pi / 180.0)) *
+            sin(dLon / 2) *
+            sin(dLon / 2);
+    final double c = 2 * atan2(sqrt(a), sqrt(1 - a));
+    return (earthRadiusKm * c) * 1000.0;
+  }
+
+  double estimateAttenuationDbm({
+    double odpPowerDbm = -19.0,
+    required double distanceMeters,
+    int spliceCount = 2,
+  }) {
+    if (_estimateAttenuation != null) {
+      return _estimateAttenuation!(odpPowerDbm, distanceMeters, spliceCount);
+    }
+
+    final double distanceKm = distanceMeters / 1000.0;
+    return odpPowerDbm - (distanceKm * 0.35) - (spliceCount * 0.15) - 0.5;
+  }
+
+bool isAttenuationAcceptable(double attenuationDbm) {
+    if (_isAcceptable != null) {
+      return _isAcceptable!(attenuationDbm) == 1;
+    }
+    return attenuationDbm >= -25.5 && attenuationDbm <= -14.0;
+  }
+}
+
+
+================================================================================
+FILE: lib/services/settings_service.dart
+================================================================================
+import 'package:shared_preferences/shared_preferences.dart';
+
+class SettingsService {
+  // Singleton pattern
+  static final SettingsService _instance = SettingsService._internal();
+  factory SettingsService() => _instance;
+  SettingsService._internal();
+
+  // Keys untuk SharedPreferences
+  static const String _keyApiBaseUrl = 'api_base_url';
+  static const String _keyIsFirstLaunch = 'is_first_launch';
+
+  // Default URL (fallback kalau belum pernah diset)
+  // Ganti sesuai kebutuhan default Anda
+  static const String defaultApiUrl = 'https://revisi-project.onrender.com';
+
+  // Cache URL di memory (biar ga bolak-balik baca storage)
+  String? _cachedUrl;
+
+  /// Ambil URL backend yang tersimpan
+  Future<String> getApiBaseUrl() async {
+    // Return dari cache kalau sudah ada
+    if (_cachedUrl != null) return _cachedUrl!;
+
+    final prefs = await SharedPreferences.getInstance();
+    _cachedUrl = prefs.getString(_keyApiBaseUrl) ?? defaultApiUrl;
+    return _cachedUrl!;
+  }
+
+  /// Ambil URL secara synchronous (pakai cache)
+  /// ⚠️ Pastikan sudah panggil getApiBaseUrl() minimal sekali sebelumnya
+  String getApiBaseUrlSync() {
+    return _cachedUrl ?? defaultApiUrl;
+  }
+
+  /// Simpan URL backend baru
+Future<void> setApiBaseUrl(String url) async {
+    final cleanUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyApiBaseUrl, cleanUrl);
+    _cachedUrl = cleanUrl;
+  }
+
+  /// Reset URL ke default
+  Future<void> resetToDefault() async {
+    await setApiBaseUrl(defaultApiUrl);
+  }
+
+  /// Cek apakah ini pertama kali aplikasi dibuka
+  Future<bool> isFirstLaunch() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyIsFirstLaunch) ?? true;
+  }
+
+  /// Tandai sudah bukan pertama kali buka
+  Future<void> markLaunched() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyIsFirstLaunch, false);
+  }
+}
+
+================================================================================
+FILE: lib/services/stab_pdf_service.dart
+================================================================================
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import '../models/customer_model.dart';
+import 'app_branding_service.dart';
+
+/// Item baris pada tabel III. BERITA PEMASANGAN ALAT
+class StabEquipmentItem {
+  String name;
+  String qty;
+  String unit;
+  String note;
+
+  StabEquipmentItem({
+    required this.name,
+    required this.qty,
+    required this.unit,
+    required this.note,
+  });
+
+  Map<String, dynamic> toMap() => {
+        'name': name,
+        'qty': qty,
+        'unit': unit,
+        'note': note,
+      };
+
+  factory StabEquipmentItem.fromMap(Map<String, dynamic> map) {
+    return StabEquipmentItem(
+      name: (map['name'] ?? '').toString(),
+      qty: (map['qty'] ?? '').toString(),
+      unit: (map['unit'] ?? '').toString(),
+      note: (map['note'] ?? '').toString(),
+    );
+  }
+}
+
+/// Model data template STAB (tanpa perlu perubahan skema database)
+class StabFormData {
+  // I. DATA PELANGGAN
+  String namaPelanggan;
+  String nik;
+  String alamatPelanggan;
+  String handphone;
+  String email;
+  String pic;
+  String odc;
+  String odp;
+
+  // II. LAYANAN
+  /// Nilai checkbox standar sesuai template:
+  /// 'Smart Home', 'Happy Home', 'Hemat 1', 'Hemat 2'
+  String jenisLayanan;
+  String layananLainnya;
+  String tanggalAktifasi;
+  String idPelanggan;
+  String lokasiPenyambungan;
+
+  // III. BERITA PEMASANGAN ALAT
+  List<StabEquipmentItem> equipmentList;
+
+  // PENGESAHAN
+  String namaPerusahaanTtd;
+  Uint8List? companySignatureBytes;
+  Uint8List? customerSignatureBytes;
+
+  // METADATA SINKRONISASI
+  bool savedByAdmin;
+  String? updatedBy;
+  DateTime? updatedAt;
+
+  StabFormData({
+    required this.namaPelanggan,
+    this.nik = '',
+    required this.alamatPelanggan,
+    required this.handphone,
+    this.email = '',
+    this.pic = '',
+    this.odc = '',
+    this.odp = '',
+    this.jenisLayanan = '',
+    this.layananLainnya = '',
+    required this.tanggalAktifasi,
+    required this.idPelanggan,
+    required this.lokasiPenyambungan,
+    required this.equipmentList,
+    this.namaPerusahaanTtd = '',
+    this.companySignatureBytes,
+    this.customerSignatureBytes,
+    this.savedByAdmin = false,
+    this.updatedBy,
+    this.updatedAt,
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'namaPelanggan': namaPelanggan,
+      'nik': nik,
+      'alamatPelanggan': alamatPelanggan,
+      'handphone': handphone,
+      'email': email,
+      'pic': pic,
+      'odc': odc,
+      'odp': odp,
+      'jenisLayanan': jenisLayanan,
+      'layananLainnya': layananLainnya,
+      'tanggalAktifasi': tanggalAktifasi,
+      'idPelanggan': idPelanggan,
+      'lokasiPenyambungan': lokasiPenyambungan,
+      'equipmentList': equipmentList.map((e) => e.toMap()).toList(),
+      'namaPerusahaanTtd': namaPerusahaanTtd,
+      'companySignatureBase64': companySignatureBytes != null &&
+              companySignatureBytes!.isNotEmpty
+          ? base64Encode(companySignatureBytes!)
+          : null,
+      'customerSignatureBase64': customerSignatureBytes != null &&
+              customerSignatureBytes!.isNotEmpty
+          ? base64Encode(customerSignatureBytes!)
+          : null,
+      'savedByAdmin': savedByAdmin,
+      'updatedBy': updatedBy,
+      'updatedAtIso': (updatedAt ?? DateTime.now()).toIso8601String(),
+    };
+  }
+
+  factory StabFormData.fromMap(Map<String, dynamic> map) {
+    Uint8List? decodeSig(dynamic raw) {
+      if (raw is String && raw.trim().isNotEmpty) {
+        try {
+          return base64Decode(raw.trim());
+        } catch (_) {
+          return null;
+        }
+      }
+      return null;
+    }
+
+    final rawEquip = map['equipmentList'];
+    final equipList = <StabEquipmentItem>[];
+    if (rawEquip is List) {
+      for (final item in rawEquip) {
+        if (item is Map) {
+          equipList.add(
+            StabEquipmentItem.fromMap(Map<String, dynamic>.from(item)),
+          );
+        }
+      }
+    }
+
+    DateTime? parsedDate;
+    final iso = map['updatedAtIso'];
+    if (iso is String && iso.isNotEmpty) {
+      parsedDate = DateTime.tryParse(iso);
+    }
+
+    return StabFormData(
+      namaPelanggan: (map['namaPelanggan'] ?? '').toString(),
+      nik: (map['nik'] ?? '').toString(),
+      alamatPelanggan: (map['alamatPelanggan'] ?? '').toString(),
+      handphone: (map['handphone'] ?? '').toString(),
+      email: (map['email'] ?? '').toString(),
+      pic: (map['pic'] ?? '').toString(),
+      odc: (map['odc'] ?? '').toString(),
+      odp: (map['odp'] ?? '').toString(),
+      jenisLayanan: (map['jenisLayanan'] ?? '').toString(),
+      layananLainnya: (map['layananLainnya'] ?? '').toString(),
+      tanggalAktifasi: (map['tanggalAktifasi'] ?? '').toString(),
+      idPelanggan: (map['idPelanggan'] ?? '').toString(),
+      lokasiPenyambungan: (map['lokasiPenyambungan'] ?? '').toString(),
+      equipmentList: equipList,
+      namaPerusahaanTtd: (map['namaPerusahaanTtd'] ?? '').toString(),
+      companySignatureBytes: decodeSig(map['companySignatureBase64']),
+      customerSignatureBytes: decodeSig(map['customerSignatureBase64']),
+      savedByAdmin: map['savedByAdmin'] == true,
+      updatedBy: map['updatedBy']?.toString(),
+      updatedAt: parsedDate,
+    );
+  }
+
+  static const List<String> standardServices = [
+    'Smart Home',
+    'Happy Home',
+    'Hemat 1',
+    'Hemat 2',
+  ];
+
+  /// Membuat data awal otomatis dari CustomerModel (field yang belum ada dibiarkan kosong)
+  factory StabFormData.fromCustomer(CustomerModel customer) {
+    final pkgLower = customer.selectedPackage.toLowerCase();
+    String matchedService = '';
+    String otherService = '';
+
+    for (final svc in standardServices) {
+      if (pkgLower.contains(svc.toLowerCase())) {
+        matchedService = svc;
+        break;
+      }
+    }
+    if (matchedService.isEmpty && customer.selectedPackage.trim().isNotEmpty) {
+      otherService = customer.selectedPackage.trim();
+    }
+
+    final odpCombined = () {
+      final code = customer.nearestOdpCode.trim();
+      final port = (customer.odpPortUsed ?? '').trim();
+      if (code.isNotEmpty && port.isNotEmpty) {
+        return '$code ($port)';
+      }
+      return code.isNotEmpty ? code : port;
+    }();
+
+    final activationDate = customer.completedAt ?? DateTime.now();
+
+    final apName = (customer.modemSerialNumber != null &&
+            customer.modemSerialNumber!.trim().isNotEmpty)
+        ? 'Access Point (SN: ${customer.modemSerialNumber!.trim()})'
+        : 'Access Point';
+
+    return StabFormData(
+      namaPelanggan: customer.fullName.trim(),
+      nik: '',
+      alamatPelanggan: customer.address.trim(),
+      handphone: customer.phoneNumber.trim(),
+      email: '',
+      pic: (customer.assignedTechnician ?? '').trim(),
+      odc: '',
+      odp: odpCombined,
+      jenisLayanan: matchedService,
+      layananLainnya: otherService,
+      tanggalAktifasi: _formatIndonesianDate(activationDate),
+      idPelanggan: customer.registrationCode.trim(),
+      lokasiPenyambungan: customer.address.trim(),
+      equipmentList: [
+        StabEquipmentItem(
+          name: apName,
+          qty: '1',
+          unit: 'Unit',
+          note: 'Status dipinjamkan',
+        ),
+        StabEquipmentItem(
+          name: 'Drop Core',
+          qty: '1',
+          unit: 'Lot',
+          note: 'Status dipinjamkan',
+        ),
+        StabEquipmentItem(name: '', qty: '', unit: '', note: ''),
+        StabEquipmentItem(name: '', qty: '', unit: '', note: ''),
+        StabEquipmentItem(name: '', qty: '', unit: '', note: ''),
+      ],
+      namaPerusahaanTtd: '',
+    );
+  }
+
+  static String _formatIndonesianDate(DateTime date) {
+    const months = [
+      'Januari',
+      'Februari',
+      'Maret',
+      'April',
+      'Mei',
+      'Juni',
+      'Juli',
+      'Agustus',
+      'September',
+      'Oktober',
+      'November',
+      'Desember',
+    ];
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+}
+
+class StabPdfService {
+  static const PdfColor _navyPrimary = PdfColor.fromInt(0xFF1F4E79);
+  static const PdfColor _bannerBlue = PdfColor.fromInt(0xFF2B6097);
+  static const PdfColor _bannerDarkBox = PdfColor.fromInt(0xFF1E4976);
+  static const PdfColor _textDark = PdfColor.fromInt(0xFF1A1A1A);
+  static const PdfColor _textMuted = PdfColor.fromInt(0xFF4A4A4A);
+  static const PdfColor _borderDark = PdfColor.fromInt(0xFF222222);
+
+static Future<Uint8List> generatePdf(StabFormData data) async {
+    final branding = AppBrandingService();
+    final doc = pw.Document(
+      title: 'STAB - ${data.namaPelanggan}',
+      author: branding.appName,
+    );
+
+    pw.MemoryImage? logoImage;
+    try {
+      final bytes = await branding.getLogoBytesForPdf();
+      if (bytes != null && bytes.isNotEmpty) {
+        logoImage = pw.MemoryImage(bytes);
+      }
+    } catch (_) {
+      logoImage = null;
+    }
+
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(30, 22, 30, 20),
+        build: (context) {
+          return pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              _buildHeader(logoImage),
+              pw.SizedBox(height: 6),
+              pw.Container(height: 1.5, color: _navyPrimary),
+              pw.SizedBox(height: 8),
+
+              // I. DATA PELANGGAN
+              _buildSectionTitle('I.', 'DATA PELANGGAN'),
+              pw.SizedBox(height: 3),
+              _buildFieldRow('Nama Pelanggan', data.namaPelanggan),
+              _buildFieldRow('NIK', data.nik),
+              _buildFieldRow('Alamat Pelanggan', data.alamatPelanggan),
+              _buildFieldRow('Handphone', data.handphone),
+              _buildFieldRow('Email', data.email),
+              _buildFieldRow('PIC', data.pic),
+              _buildFieldRow('ODC', data.odc),
+              _buildFieldRow('ODP', data.odp),
+
+              pw.SizedBox(height: 6),
+
+              // II. LAYANAN
+              _buildSectionTitle('II.', 'LAYANAN'),
+              pw.SizedBox(height: 3),
+              _buildServiceCheckboxRow(data),
+              _buildFieldRow('Tanggal Aktifasi', data.tanggalAktifasi),
+              _buildFieldRow('ID Pelanggan', data.idPelanggan),
+              _buildFieldRow('Lokasi Penyambungan', data.lokasiPenyambungan),
+
+              pw.SizedBox(height: 6),
+
+              // III. BERITA PEMASANGAN ALAT
+              _buildSectionTitle('III.', 'BERITA PEMASANGAN ALAT'),
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(left: 24, top: 2, bottom: 4),
+                child: pw.Text(
+                  'Telah mengetahui dan menyetujui untuk pemasangan alat sebagai berikut:',
+                  style: const pw.TextStyle(fontSize: 8.5, color: _textDark),
+                ),
+              ),
+              _buildEquipmentTable(data.equipmentList, logoImage),
+
+              pw.SizedBox(height: 8),
+
+              // PERNYATAAN
+              _buildStatementSection(),
+
+              pw.SizedBox(height: 8),
+
+              // PENGESAHAN
+              _buildSignatureSection(data),
+
+              pw.Spacer(),
+
+              // FOOTER: Prosedur Penanganan Gangguan
+              _buildFooterProcedure(),
+            ],
+          );
+        },
+      ),
+    );
+
+    return doc.save();
+  }
+
+  static pw.Widget _buildHeader(pw.MemoryImage? logoImage) {
+    final branding = AppBrandingService();
+    return pw.Row(
+      crossAxisAlignment: pw.CrossAxisAlignment.center,
+      children: [
+        // Kiri: Logo Aplikasi
+        pw.Expanded(
+          flex: 3,
+          child: logoImage != null
+              ? pw.Align(
+                  alignment: pw.Alignment.centerLeft,
+                  child: pw.Image(logoImage, height: 38, fit: pw.BoxFit.contain),
+                )
+              : pw.Text(
+                  branding.appName,
+                  style: pw.TextStyle(
+                    fontSize: 14,
+                    fontWeight: pw.FontWeight.bold,
+                    color: _navyPrimary,
+                  ),
+                ),
+        ),
+
+        // Tengah: Judul Surat dalam Kotak
+        pw.Expanded(
+          flex: 4,
+          child: pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: _borderDark, width: 1.0),
+            ),
+            child: pw.Column(
+              mainAxisSize: pw.MainAxisSize.min,
+              children: [
+                pw.Text(
+                  'SURAT TANDA AKTIVASI',
+                  textAlign: pw.TextAlign.center,
+                  style: pw.TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: pw.FontWeight.bold,
+                    color: _textDark,
+                  ),
+                ),
+                pw.SizedBox(height: 1),
+                pw.Text(
+                  'BERLANGGANAN',
+                  textAlign: pw.TextAlign.center,
+                  style: pw.TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: pw.FontWeight.bold,
+                    color: _textDark,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // Kanan: Info Perusahaan
+        pw.Expanded(
+          flex: 3,
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.end,
+            children: [
+              pw.Text(
+                branding.appName.toUpperCase(),
+                textAlign: pw.TextAlign.right,
+                style: pw.TextStyle(
+                  fontSize: 7.5,
+                  fontWeight: pw.FontWeight.bold,
+                  color: _navyPrimary,
+                ),
+              ),
+              pw.SizedBox(height: 2),
+              pw.Text(
+                'sales@mmd.net.id',
+                style: const pw.TextStyle(fontSize: 6.8, color: _textMuted),
+              ),
+              pw.Text(
+                '+62 254 3200 000 / +62 817 707 88',
+                style: const pw.TextStyle(fontSize: 6.8, color: _textMuted),
+              ),
+              pw.Text(
+                'www.mmd.co.id',
+                style: const pw.TextStyle(fontSize: 6.8, color: _textMuted),
+              ),
+              if (branding.officeAddress.isNotEmpty)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(top: 1.5),
+                  child: pw.Text(
+                    branding.officeAddress,
+                    textAlign: pw.TextAlign.right,
+                    maxLines: 2,
+                    style: const pw.TextStyle(fontSize: 6.0, color: _textMuted),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  static pw.Widget _buildSectionTitle(String roman, String title) {
+    return pw.Row(
+      children: [
+        pw.SizedBox(
+          width: 24,
+          child: pw.Text(
+            roman,
+            style: pw.TextStyle(
+              fontSize: 8.8,
+              fontWeight: pw.FontWeight.bold,
+              color: _textDark,
+            ),
+          ),
+        ),
+        pw.Text(
+          title,
+          style: pw.TextStyle(
+            fontSize: 8.8,
+            fontWeight: pw.FontWeight.bold,
+            color: _textDark,
+          ),
+        ),
+      ],
+    );
+  }
+
+  static pw.Widget _buildFieldRow(String label, String value) {
+    final trimmed = value.trim();
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(left: 24, bottom: 3.5),
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.SizedBox(
+            width: 118,
+            child: pw.Text(
+              label,
+              style: const pw.TextStyle(fontSize: 8.5, color: _textDark),
+            ),
+          ),
+          pw.SizedBox(
+            width: 10,
+            child: pw.Text(
+              ':',
+              style: const pw.TextStyle(fontSize: 8.5, color: _textDark),
+            ),
+          ),
+          pw.Expanded(
+            child: trimmed.isEmpty
+                ? pw.Container(
+                    height: 10,
+                    decoration: const pw.BoxDecoration(
+                      border: pw.Border(
+                        bottom: pw.BorderSide(
+                          color: PdfColors.grey700,
+                          width: 0.6,
+                          style: pw.BorderStyle.dotted,
+                        ),
+                      ),
+                    ),
+                  )
+                : pw.Text(
+                    trimmed,
+                    style: pw.TextStyle(
+                      fontSize: 8.5,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _textDark,
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static pw.Widget _buildServiceCheckboxRow(StabFormData data) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(left: 24, bottom: 4),
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.center,
+        children: [
+          pw.SizedBox(
+            width: 118,
+            child: pw.Text(
+              'Jenis Layanan',
+              style: const pw.TextStyle(fontSize: 8.5, color: _textDark),
+            ),
+          ),
+          pw.SizedBox(
+            width: 10,
+            child: pw.Text(
+              ':',
+              style: const pw.TextStyle(fontSize: 8.5, color: _textDark),
+            ),
+          ),
+          pw.Expanded(
+            child: pw.Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              crossAxisAlignment: pw.WrapCrossAlignment.center,
+              children: [
+                ...StabFormData.standardServices.map((svc) {
+                  final checked = data.jenisLayanan.trim().toLowerCase() ==
+                      svc.toLowerCase();
+                  return _buildCheckboxItem(svc, checked);
+                }),
+                if (data.layananLainnya.trim().isNotEmpty)
+                  _buildCheckboxItem(data.layananLainnya.trim(), true),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static pw.Widget _buildCheckboxItem(String label, bool checked) {
+    return pw.Row(
+      mainAxisSize: pw.MainAxisSize.min,
+      children: [
+        pw.Container(
+          width: 9.5,
+          height: 9.5,
+          alignment: pw.Alignment.center,
+          decoration: pw.BoxDecoration(
+            border: pw.Border.all(color: _borderDark, width: 0.8),
+          ),
+          child: checked
+              ? pw.Text(
+                  'v',
+                  style: pw.TextStyle(
+                    fontSize: 7.5,
+                    fontWeight: pw.FontWeight.bold,
+                    color: _textDark,
+                  ),
+                )
+              : pw.SizedBox(),
+        ),
+        pw.SizedBox(width: 4),
+        pw.Text(
+          label,
+          style: pw.TextStyle(
+            fontSize: 8.2,
+            fontWeight: checked ? pw.FontWeight.bold : pw.FontWeight.normal,
+            color: _textDark,
+          ),
+        ),
+      ],
+    );
+  }
+
+  static pw.Widget _buildEquipmentTable(
+    List<StabEquipmentItem> items,
+    pw.MemoryImage? logoImage,
+  ) {
+    final rows = items
+        .where(
+          (item) =>
+              item.name.trim().isNotEmpty ||
+              item.qty.trim().isNotEmpty ||
+              item.unit.trim().isNotEmpty ||
+              item.note.trim().isNotEmpty,
+        )
+        .toList();
+    while (rows.length < 5) {
+      rows.add(StabEquipmentItem(name: '', qty: '', unit: '', note: ''));
+    }
+
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(left: 24),
+      child: pw.Stack(
+        alignment: pw.Alignment.center,
+        children: [
+          if (logoImage != null)
+            pw.Opacity(
+              opacity: 0.18,
+              child: pw.Image(logoImage, height: 76, fit: pw.BoxFit.contain),
+            ),
+          pw.Table(
+            border: pw.TableBorder.all(color: _borderDark, width: 0.7),
+            columnWidths: const {
+              0: pw.FixedColumnWidth(26),
+              1: pw.FlexColumnWidth(3.4),
+              2: pw.FixedColumnWidth(36),
+              3: pw.FixedColumnWidth(48),
+              4: pw.FlexColumnWidth(2.6),
+            },
+            children: [
+              // Header
+              pw.TableRow(
+                decoration: const pw.BoxDecoration(
+                  color: PdfColor.fromInt(0xFFF3F5F8),
+                ),
+                children: [
+                  _tableHeaderCell('No'),
+                  _tableHeaderCell('Nama Barang/Alat'),
+                  _tableHeaderCell('Qty'),
+                  _tableHeaderCell('Satuan'),
+                  _tableHeaderCell('Ket'),
+                ],
+              ),
+              // Data rows
+              ...List.generate(rows.length, (i) {
+                final item = rows[i];
+                final hasContent = item.name.trim().isNotEmpty ||
+                    item.qty.trim().isNotEmpty ||
+                    item.unit.trim().isNotEmpty ||
+                    item.note.trim().isNotEmpty;
+                final noLabel = hasContent ? '${i + 1}' : '';
+                return pw.TableRow(
+                  children: [
+                    _tableDataCell(noLabel, align: pw.TextAlign.center),
+                    _tableDataCell(item.name.trim()),
+                    _tableDataCell(item.qty.trim(), align: pw.TextAlign.center),
+                    _tableDataCell(item.unit.trim(), align: pw.TextAlign.center),
+                    _tableDataCell(item.note.trim(), align: pw.TextAlign.center),
+                  ],
+                );
+              }),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  static pw.Widget _tableHeaderCell(String text) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      child: pw.Text(
+        text,
+        textAlign: pw.TextAlign.center,
+        style: pw.TextStyle(
+          fontSize: 8.2,
+          fontWeight: pw.FontWeight.bold,
+          color: _textDark,
+        ),
+      ),
+    );
+  }
+
+  static pw.Widget _tableDataCell(
+    String text, {
+    pw.TextAlign align = pw.TextAlign.left,
+  }) {
+    return pw.Container(
+      height: 17,
+      alignment: align == pw.TextAlign.center
+          ? pw.Alignment.center
+          : pw.Alignment.centerLeft,
+      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      child: pw.Text(
+        text,
+        textAlign: align,
+        maxLines: 1,
+        style: const pw.TextStyle(fontSize: 8.0, color: _textDark),
+      ),
+    );
+  }
+
+  static pw.Widget _buildStatementSection() {
+    const terms = [
+      'Penyelenggara Jasa layanan Internet, berkewajiban memberikan jasa layanan berupa koneksi internet sebagaimana yang tertera di atas.',
+      'Penyelenggara Jasa Layanan Internet, berkewajiban menyediakan layanan bantuan teknis ditangani langsung oleh Technical Support melalui layanan telepon/SMS selama 24 jam penuh dan kunjungan jika diperlukan.',
+      'Penyelenggara Jasa Layanan Internet, memberikan jaminan koneksi sebesar 98% dihitung 24 jam penuh dan dikalkulasi pada tiap bulannya.',
+      'Pelanggan aktif bersedia untuk menjaga alat yang telah terpasang, yang bersifat dipinjamkan, bersedia untuk bekerjasama dan jika sudah menjadi pelanggan tidak aktif maka alat akan diambil oleh penyelenggara layanan internet.',
+      'Surat Tanda Aktifasi Berlangganan bersifat Kontrak dan secara otomatis diperpanjang jika Klien Aktif tidak menyatakan Non-Aktif Secara Tertulis.',
+      'Pelanggan tidak diperbolehkan mendistribusikan/menjual kembali layanan internet.',
+    ];
+
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Text(
+          'PERNYATAAN',
+          style: pw.TextStyle(
+            fontSize: 8.8,
+            fontWeight: pw.FontWeight.bold,
+            decoration: pw.TextDecoration.underline,
+            color: _textDark,
+          ),
+        ),
+        pw.SizedBox(height: 3),
+        pw.Text(
+          'Telah selesai dipasang dan ditest dengan hasil baik serta dinyatakan siap digunakan/dioperasikan terhitung sejak tanggal penandatanganan Surat Tanda Aktifasi Berlangganan ini. Dan dinyatakan sebagai Klien Aktif.',
+          textAlign: pw.TextAlign.justify,
+          style: const pw.TextStyle(fontSize: 7.8, color: _textDark, lineSpacing: 1.2),
+        ),
+pw.SizedBox(height: 4),
+        pw.Text(
+          'Adapun sebagai Klien Aktif akan mendapatkan Hak dan Kewajiban dari ${AppBrandingService().appName} sebagai berikut :',
+          style: const pw.TextStyle(fontSize: 7.8, color: _textDark),
+        ),
+        pw.SizedBox(height: 2),
+        ...List.generate(terms.length, (index) {
+          return pw.Padding(
+            padding: const pw.EdgeInsets.only(left: 10, bottom: 1.5),
+            child: pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.SizedBox(
+                  width: 13,
+                  child: pw.Text(
+                    '${index + 1}.',
+                    style: const pw.TextStyle(fontSize: 7.6, color: _textDark),
+                  ),
+                ),
+                pw.Expanded(
+                  child: pw.Text(
+                    terms[index],
+                    textAlign: pw.TextAlign.justify,
+                    style: const pw.TextStyle(
+                      fontSize: 7.6,
+                      color: _textDark,
+                      lineSpacing: 1.15,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  static pw.Widget _buildSignatureSection(StabFormData data) {
+    final companySignName = data.namaPerusahaanTtd.trim();
+    final customerSignName = data.namaPelanggan.trim();
+
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Text(
+          'PENGESAHAN',
+          style: pw.TextStyle(
+            fontSize: 8.8,
+            fontWeight: pw.FontWeight.bold,
+            decoration: pw.TextDecoration.underline,
+            color: _textDark,
+          ),
+        ),
+        pw.SizedBox(height: 3),
+        pw.Text(
+          'Demikian Surat Tanda Aktifasi Berlangganan ini dibuat dalam rangkap 2 (dua) asli yang sama bunyinya dan mempunyai kekuatan hukum yang sama setelah ditandatangani oleh para pihak.',
+          textAlign: pw.TextAlign.justify,
+          style: const pw.TextStyle(fontSize: 7.8, color: _textDark, lineSpacing: 1.2),
+        ),
+        pw.SizedBox(height: 12),
+pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
+          children: [
+            _buildSignatureBox(
+              title: AppBrandingService().appName,
+              signerName: companySignName,
+              signatureBytes: data.companySignatureBytes,
+            ),
+            _buildSignatureBox(
+              title: 'Pelanggan',
+              signerName: customerSignName,
+              signatureBytes: data.customerSignatureBytes,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  static pw.Widget _buildSignatureBox({
+    required String title,
+    required String signerName,
+    Uint8List? signatureBytes,
+  }) {
+    final hasSignature = signatureBytes != null && signatureBytes.isNotEmpty;
+    return pw.SizedBox(
+      width: 170,
+      child: pw.Column(
+        children: [
+          pw.Text(
+            title,
+            style: pw.TextStyle(
+              fontSize: 8.5,
+              fontWeight: pw.FontWeight.bold,
+              color: _textDark,
+            ),
+          ),
+          pw.Container(
+            height: 46,
+            alignment: pw.Alignment.center,
+            padding: const pw.EdgeInsets.symmetric(vertical: 2),
+            child: hasSignature
+                ? pw.Image(
+                    pw.MemoryImage(signatureBytes),
+                    height: 42,
+                    fit: pw.BoxFit.contain,
+                  )
+                : pw.SizedBox(),
+          ),
+          pw.Container(
+            width: 145,
+            decoration: signerName.isEmpty
+                ? const pw.BoxDecoration(
+                    border: pw.Border(
+                      bottom: pw.BorderSide(
+                        color: _borderDark,
+                        width: 0.7,
+                        style: pw.BorderStyle.dotted,
+                      ),
+                    ),
+                  )
+                : null,
+            padding: const pw.EdgeInsets.only(bottom: 2),
+            child: pw.Text(
+              signerName.isEmpty ? ' ' : '( $signerName )',
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(
+                fontSize: 8.2,
+                fontWeight: pw.FontWeight.bold,
+                color: _textDark,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static pw.Widget _buildFooterProcedure() {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        pw.Center(
+          child: pw.Text(
+            'Prosedur Penanganan Gangguan',
+            style: pw.TextStyle(
+              fontSize: 8.5,
+              fontWeight: pw.FontWeight.bold,
+              decoration: pw.TextDecoration.underline,
+              color: _textDark,
+            ),
+          ),
+        ),
+        pw.SizedBox(height: 5),
+        pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: pw.BoxDecoration(
+            color: _bannerBlue,
+            borderRadius: pw.BorderRadius.circular(3),
+          ),
+          child: pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              // Step 1
+              pw.Expanded(
+                flex: 2,
+                child: pw.Column(
+                  mainAxisSize: pw.MainAxisSize.min,
+                  children: [
+                    pw.Container(
+                      padding: const pw.EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 4,
+                      ),
+                      decoration: pw.BoxDecoration(
+                        color: PdfColors.amber200,
+                        borderRadius: pw.BorderRadius.circular(4),
+                      ),
+                      child: pw.Text(
+                        'TICKET',
+                        style: pw.TextStyle(
+                          fontSize: 7.0,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _navyPrimary,
+                        ),
+                      ),
+                    ),
+                    pw.SizedBox(height: 5),
+                    pw.Text(
+                      'Support Ticket',
+                      textAlign: pw.TextAlign.center,
+                      style: pw.TextStyle(
+                        fontSize: 7.2,
+                        fontWeight: pw.FontWeight.bold,
+                        color: PdfColors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              _buildArrowSeparator(),
+
+              // Step 2: Level III
+              pw.Expanded(
+                flex: 3,
+                child: _buildEscalationStage(
+                  level: 'Level III (± 60 Menit)',
+                  role: 'Customer Support\nNOC',
+                  detail: '(Network Operation Center)',
+                ),
+              ),
+
+              _buildArrowSeparator(),
+
+              // Step 3: Level II
+              pw.Expanded(
+                flex: 4,
+                child: _buildEscalationStage(
+                  level: 'Level II (± 120 Menit)',
+                  role: 'Head of NOC',
+                  detail:
+                      'Email : Firman.Riyadhi@mmd.net.id\nHP/WA : +62 877-7400-2089\nTelp : (0254) 3200 000',
+                ),
+              ),
+
+              _buildArrowSeparator(),
+
+              // Step 4: Level I
+              pw.Expanded(
+                flex: 3,
+                child: _buildEscalationStage(
+                  level: 'Level I (± 180 Menit)',
+                  role: 'Head Operation and\nMaintenance',
+                  detail: 'Email : erik@mmd.net.id',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  static pw.Widget _buildArrowSeparator() {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 4),
+      child: pw.Text(
+        '>>',
+        style: pw.TextStyle(
+          fontSize: 9,
+          fontWeight: pw.FontWeight.bold,
+          color: PdfColors.lightBlue100,
+        ),
+      ),
+    );
+  }
+
+  static pw.Widget _buildEscalationStage({
+    required String level,
+    required String role,
+    required String detail,
+  }) {
+    return pw.Column(
+      mainAxisSize: pw.MainAxisSize.min,
+      children: [
+        pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+          decoration: pw.BoxDecoration(
+            color: _bannerDarkBox,
+            borderRadius: pw.BorderRadius.circular(2),
+          ),
+          child: pw.Text(
+            level,
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(
+              fontSize: 6.2,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColors.amber200,
+            ),
+          ),
+        ),
+        pw.SizedBox(height: 3),
+        pw.Text(
+          role,
+          textAlign: pw.TextAlign.center,
+          style: pw.TextStyle(
+            fontSize: 7.0,
+            fontWeight: pw.FontWeight.bold,
+            color: PdfColors.white,
+          ),
+        ),
+        pw.SizedBox(height: 2),
+        pw.Text(
+          detail,
+          textAlign: pw.TextAlign.center,
+          style: const pw.TextStyle(
+            fontSize: 5.8,
+            color: PdfColor.fromInt(0xFFE2ECF7),
+            lineSpacing: 1.15,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib/services/stab_storage_service.dart
+================================================================================
+import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'stab_pdf_service.dart';
+
+/// Service sinkronisasi data template STAB & TTD Digital antara Admin dan Teknisi.
+/// Menggunakan Cloud Firestore (koleksi `stab_documents`) + cache lokal SharedPreferences.
+class StabStorageService {
+  static const String _collectionName = 'stab_documents';
+  static const String _localPrefix = 'stab_doc_cache_';
+
+  static String _docKey(String customerId) =>
+      customerId.trim().replaceAll('/', '_');
+
+  /// Simpan data STAB (oleh Admin atau Teknisi).
+  /// Mengembalikan `true` jika berhasil tersinkron ke Firestore, `false` jika hanya tersimpan lokal.
+  static Future<bool> saveStabData({
+    required String customerId,
+    required StabFormData data,
+    required String updatedBy,
+  }) async {
+    final key = _docKey(customerId);
+    data.updatedBy = updatedBy;
+    data.updatedAt = DateTime.now();
+    if (updatedBy == 'admin') {
+      data.savedByAdmin = true;
+    }
+
+    final payload = data.toMap();
+
+    // Simpan ke cache lokal dulu agar tetap cepat & aman saat offline
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('$_localPrefix$key', jsonEncode(payload));
+    } catch (e) {
+      debugPrint('[StabStorageService] Gagal simpan cache lokal: $e');
+    }
+
+    // Sinkronkan ke Firestore agar perangkat lain (Teknisi / Admin) langsung menerima
+    try {
+      await FirebaseFirestore.instance
+          .collection(_collectionName)
+          .doc(key)
+          .set(payload, SetOptions(merge: true));
+      return true;
+    } catch (e) {
+      debugPrint('[StabStorageService] Gagal simpan ke Firestore: $e');
+      return false;
+    }
+  }
+
+  /// Ambil data STAB tersimpan untuk [customerId].
+  /// Memprioritaskan data terbaru dari Firestore, dengan fallback ke cache lokal.
+  static Future<StabFormData?> loadStabData(String customerId) async {
+    final key = _docKey(customerId);
+
+    // 1. Coba baca dari Firestore (sinkron antar HP Admin & Teknisi)
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection(_collectionName)
+          .doc(key)
+          .get();
+      if (snapshot.exists && snapshot.data() != null) {
+        final remoteMap = snapshot.data()!;
+        final parsed = StabFormData.fromMap(remoteMap);
+
+        // Perbarui cache lokal
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('$_localPrefix$key', jsonEncode(remoteMap));
+        } catch (_) {}
+
+        return parsed;
+      }
+    } catch (e) {
+      debugPrint('[StabStorageService] Gagal baca Firestore: $e');
+    }
+
+    // 2. Fallback ke cache lokal
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('$_localPrefix$key');
+      if (raw != null && raw.isNotEmpty) {
+        final map = jsonDecode(raw) as Map<String, dynamic>;
+        return StabFormData.fromMap(map);
+      }
+    } catch (e) {
+      debugPrint('[StabStorageService] Gagal baca cache lokal: $e');
+    }
+
+    return null;
+  }
+}
+
+
+================================================================================
+FILE: lib/services/storage_service.dart
+================================================================================
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
+import 'package:image_picker/image_picker.dart';
+
+import 'api_service.dart';
+
+class StorageService {
+  /// Upload foto instalasi ke backend Go Fiber.
+  ///
+  /// Endpoint:
+  /// POST /api/uploads/installation-photo
+  ///
+  /// Backend diharapkan menerima multipart field:
+  /// - photo
+  ///
+  /// Backend diharapkan mengembalikan:
+  /// {
+  ///   "success": true,
+  ///   "url": "http://server/uploads/installation/xxx.jpg"
+  /// }
+  static Future<String> uploadInstallationPhoto(
+    XFile photo,
+    String customerId,
+  ) async {
+final baseUrl = await ApiService.getPublicBaseUrl();
+    final authHeaders = await ApiService.buildAuthHeaders(
+      includeJsonContentType: false,
+    );
+
+    final file = File(photo.path);
+
+    if (!await file.exists()) {
+      throw Exception('File foto tidak ditemukan.');
+    }
+
+    final fileSize = await file.length();
+
+    if (fileSize > 3 * 1024 * 1024) {
+      throw Exception('Ukuran foto terlalu besar. Maksimal 3 MB.');
+    }
+
+    final uri = Uri.parse('$baseUrl/api/uploads/installation-photo');
+
+final request = http.MultipartRequest('POST', uri);
+    request.headers.addAll(authHeaders);
+
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        'photo',
+        photo.path,
+        contentType: _resolveContentType(photo),
+      ),
+    );
+
+    final streamedResponse = await request.send().timeout(
+      const Duration(seconds: 90),
+    );
+
+    final response = await http.Response.fromStream(streamedResponse);
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final decoded = jsonDecode(response.body);
+
+      if (decoded is Map) {
+        final url = decoded['url'];
+
+        if (url is String && url.trim().isNotEmpty) {
+          return url.trim();
+        }
+      }
+
+      throw Exception('Respons upload dari server tidak valid.');
+    }
+
+    String errorMessage = 'Gagal upload foto. HTTP ${response.statusCode}';
+
+    try {
+      final decoded = jsonDecode(response.body);
+
+      if (decoded is Map) {
+        final serverError = decoded['error'] ?? decoded['message'];
+
+        if (serverError != null && serverError.toString().trim().isNotEmpty) {
+          errorMessage = serverError.toString().trim();
+        }
+      }
+    } catch (_) {}
+
+    throw Exception(errorMessage);
+  }
+
+  static String _normalizeBaseUrl(String raw) {
+    var url = raw.trim().replaceAll(RegExp(r'/+$'), '');
+
+    if (url.toLowerCase().endsWith('/api')) {
+      url = url.substring(0, url.length - 4);
+    }
+
+    if (url.isEmpty ||
+        url.contains('localhost') ||
+        url.contains('127.0.0.1') ||
+        url.contains('10.0.2.2')) {
+      return ApiService.defaultProductionUrl;
+    }
+
+    return url;
+  }
+
+  static MediaType _resolveContentType(XFile photo) {
+    final mime = (photo.mimeType ?? '').toLowerCase();
+
+    if (mime.contains('png')) {
+      return MediaType('image', 'png');
+    }
+
+    if (mime.contains('webp')) {
+      return MediaType('image', 'webp');
+    }
+
+    final path = photo.path.toLowerCase();
+
+    if (path.endsWith('.png')) {
+      return MediaType('image', 'png');
+    }
+
+    if (path.endsWith('.webp')) {
+      return MediaType('image', 'webp');
+    }
+
+    return MediaType('image', 'jpeg');
+  }
+
+  /// Upload gambar brosur/poster promo ke backend Go Fiber.
+  /// Endpoint: POST /api/uploads/poster
+  static Future<String> uploadPromoPoster(XFile photo) async {
+final baseUrl = await ApiService.getPublicBaseUrl();
+    final authHeaders = await ApiService.buildAuthHeaders(
+      includeJsonContentType: false,
+    );
+
+    final file = File(photo.path);
+    if (!await file.exists()) {
+      throw Exception('File gambar brosur tidak ditemukan.');
+    }
+
+    // Batas ukuran 5 MB (sesuai konfigurasi backend)
+    final fileSize = await file.length();
+    if (fileSize > 5 * 1024 * 1024) {
+      throw Exception('Ukuran gambar brosur terlalu besar. Maksimal 5 MB.');
+    }
+
+final uri = Uri.parse('$baseUrl/api/uploads/poster');
+    final request = http.MultipartRequest('POST', uri);
+    request.headers.addAll(authHeaders);
+
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        'photo', // field name yang diharapkan backend
+        photo.path,
+        contentType: _resolveContentType(photo),
+      ),
+    );
+
+    final streamedResponse = await request.send().timeout(
+      const Duration(seconds: 90),
+    );
+    final response = await http.Response.fromStream(streamedResponse);
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map) {
+        final url = decoded['url'];
+        if (url is String && url.trim().isNotEmpty) {
+          return url.trim();
+        }
+      }
+      throw Exception('Respons upload poster dari server tidak valid.');
+    }
+
+    String errorMessage = 'Gagal upload poster. HTTP ${response.statusCode}';
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map) {
+        final serverError = decoded['error'] ?? decoded['message'];
+        if (serverError != null && serverError.toString().trim().isNotEmpty) {
+          errorMessage = serverError.toString().trim();
+        }
+      }
+    } catch (_) {}
+    throw Exception(errorMessage);
+  }
+}
+
