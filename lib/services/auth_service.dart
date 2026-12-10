@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import '../models/user_model.dart';
 import 'api_service.dart';
 import 'fcm_service.dart';
@@ -11,6 +12,7 @@ class AuthService extends ChangeNotifier {
   AuthService._internal();
 
   static const String _usersCollection = 'app_users';
+
   static const List<String> defaultTechnicianTeams = [
     'Tim Alpha (Budi & Doni)',
     'Tim Beta (Agus & Rian)',
@@ -39,7 +41,6 @@ class AuthService extends ChangeNotifier {
 
   String _normalizeUsername(String username) => username.trim().toLowerCase();
 
-  /// Hash deterministik ringan (tanpa menyimpan password mentah polos di Firestore).
   String _hashPassword(String username, String password) {
     final normalized = '${_normalizeUsername(username)}::$password::mmd_v1';
     final bytes = utf8.encode(normalized);
@@ -54,13 +55,17 @@ class AuthService extends ChangeNotifier {
     return 'v1_${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}';
   }
 
-  /// Registrasi akun baru (Admin / Leader / Teknisi) ke Cloud Firestore (`app_users`).
+  /// Registrasi akun baru.
+  /// Mengirim ke backend POST /api/auth/register agar tersimpan di collection
+  /// `users` dengan bcrypt hashing. Fallback ke Firestore `app_users` jika
+  /// backend tidak terjangkau.
   Future<({bool success, String? error})> registerUser({
     required String fullName,
     required String username,
     required String password,
     required UserRole role,
     String email = '',
+    String? technicianTeam,
   }) async {
     final cleanName = fullName.trim();
     final cleanUsername = _normalizeUsername(username);
@@ -80,6 +85,64 @@ class AuthService extends ChangeNotifier {
       return (success: false, error: 'Kata sandi minimal 6 karakter.');
     }
 
+    // Coba registrasi ke backend Go Fiber (POST /api/auth/register)
+    try {
+      final baseUrl = await ApiService.getPublicBaseUrl();
+      final body = <String, dynamic>{
+        'fullName': cleanName,
+        'username': cleanUsername,
+        'password': cleanPassword,
+        'role': role.name,
+        'email': cleanEmail,
+      };
+      if (role == UserRole.technician &&
+          technicianTeam != null &&
+          technicianTeam.isNotEmpty) {
+        body['technicianTeam'] = technicianTeam;
+      }
+
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/register'),
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 20));
+
+      if (response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded['success'] == true) {
+          return (success: true, error: null);
+        }
+      }
+
+      // Backend mengembalikan error
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map) {
+          final serverError =
+              (decoded['error'] ?? decoded['message'] ?? '').toString().trim();
+          if (serverError.isNotEmpty) {
+            return (success: false, error: serverError);
+          }
+        }
+      } catch (_) {}
+
+      if (response.statusCode == 400) {
+        return (
+          success: false,
+          error: 'Data registrasi tidak valid atau username sudah digunakan.',
+        );
+      }
+    } catch (e) {
+      debugPrint('[AuthService] registerUser backend error: $e');
+      // Backend tidak terjangkau, lanjutkan fallback ke Firestore
+    }
+
+    // Fallback: simpan ke Firestore app_users (backward compatibility)
     try {
       final docRef = FirebaseFirestore.instance
           .collection(_usersCollection)
@@ -99,7 +162,9 @@ class AuthService extends ChangeNotifier {
         'fullName': cleanName,
         'email': cleanEmail,
         'role': role.name,
-        'teamName': role == UserRole.technician ? cleanName : null,
+        'teamName': role == UserRole.technician
+            ? (technicianTeam ?? cleanName)
+            : null,
         'passwordHash': _hashPassword(cleanUsername, cleanPassword),
         'createdAtIso': nowIso,
         'updatedAtIso': nowIso,
@@ -107,7 +172,7 @@ class AuthService extends ChangeNotifier {
 
       return (success: true, error: null);
     } catch (e) {
-      debugPrint('[AuthService] registerUser error: $e');
+      debugPrint('[AuthService] registerUser firestore fallback error: $e');
       return (
         success: false,
         error: 'Gagal mendaftar ke server. Periksa koneksi internet Anda.',
@@ -116,8 +181,9 @@ class AuthService extends ChangeNotifier {
   }
 
   /// Login hybrid:
-  /// 1. Cek akun di Firestore (`app_users`) — mencakup user baru & user yang sudah ganti password.
-  /// 2. Jika belum ada di Firestore, fallback ke backend Go Fiber (`POST /api/auth/login`).
+  /// 1. Coba ke backend Go Fiber (POST /api/auth/login) — untuk user baru
+  ///    yang terdaftar via backend dengan bcrypt.
+  /// 2. Fallback ke Firestore app_users — untuk user lama.
   Future<UserModel?> login(
     String username,
     String password, {
@@ -127,7 +193,39 @@ class AuthService extends ChangeNotifier {
     final cleanUsername = _normalizeUsername(username);
     final cleanPassword = password.trim();
 
-    // 1. Cek Firestore terlebih dahulu
+    // 1. Coba login ke backend Go Fiber terlebih dahulu
+    final result = await ApiService.login(
+      username: username,
+      password: password,
+    );
+    if (result.success && result.user != null) {
+      final data = result.user!;
+      final role = _parseRole((data['role'] ?? '').toString());
+      if (expectedRole != null && role != expectedRole) {
+        await ApiService.setAuthToken(null);
+        _lastError = 'Akun tidak memiliki akses untuk peran ini.';
+        return null;
+      }
+
+      final team = (data['technicianTeam'] ?? data['teamName'] ?? '')
+          .toString()
+          .trim();
+      final user = UserModel(
+        id: (data['id'] ?? '').toString(),
+        username: (data['username'] ?? cleanUsername).toString(),
+        password: '',
+        fullName: (data['fullName'] ?? '').toString(),
+        role: role,
+        teamName: team.isNotEmpty ? team : null,
+        email: (data['email'] ?? '').toString(),
+      );
+      _currentUser = user;
+      await FcmService.subscribeToRole(user.role.name, user.teamName);
+      notifyListeners();
+      return user;
+    }
+
+    // 2. Fallback ke Firestore app_users (untuk user lama)
     try {
       final snap = await FirebaseFirestore.instance
           .collection(_usersCollection)
@@ -138,20 +236,15 @@ class AuthService extends ChangeNotifier {
         final data = snap.data()!;
         final storedHash = (data['passwordHash'] ?? '').toString();
         final inputHash = _hashPassword(cleanUsername, cleanPassword);
-
         if (storedHash != inputHash) {
           _lastError = 'ID Pengguna atau kata sandi tidak sesuai.';
           return null;
         }
-
         final role = _parseRole((data['role'] ?? '').toString());
         if (expectedRole != null && role != expectedRole) {
           _lastError = 'Akun tidak memiliki akses untuk peran ini.';
           return null;
         }
-
-        // Kosongkan bearer token lama agar ApiService menggunakan fallback X-API-Key
-        // atau tetap coba login backend secara senyap jika kebetulan akun juga ada di backend.
         await ApiService.setAuthToken(null);
 
         final rawTeam = (data['teamName'] ?? data['fullName'] ?? '')
@@ -168,7 +261,6 @@ class AuthService extends ChangeNotifier {
               : null,
           email: (data['email'] ?? '').toString(),
         );
-
         _currentUser = user;
         await FcmService.subscribeToRole(user.role.name, user.teamName);
         notifyListeners();
@@ -178,46 +270,13 @@ class AuthService extends ChangeNotifier {
       debugPrint('[AuthService] Firestore login check error: $e');
     }
 
-    // 2. Fallback ke backend Go Fiber (POST /api/auth/login) untuk akun lama
-    final result = await ApiService.login(
-      username: username,
-      password: password,
-    );
-
-    if (!result.success || result.user == null) {
-      _lastError = result.error ?? 'ID Pengguna atau kata sandi tidak sesuai.';
-      return null;
-    }
-
-    final data = result.user!;
-    final role = _parseRole((data['role'] ?? '').toString());
-    if (expectedRole != null && role != expectedRole) {
-      await ApiService.setAuthToken(null);
-      _lastError = 'Akun tidak memiliki akses untuk peran ini.';
-      return null;
-    }
-
-    final team = (data['technicianTeam'] ?? data['teamName'] ?? '')
-        .toString()
-        .trim();
-
-    final user = UserModel(
-      id: (data['id'] ?? '').toString(),
-      username: (data['username'] ?? cleanUsername).toString(),
-      password: '',
-      fullName: (data['fullName'] ?? '').toString(),
-      role: role,
-      teamName: team.isNotEmpty ? team : null,
-      email: (data['email'] ?? '').toString(),
-    );
-
-    _currentUser = user;
-    await FcmService.subscribeToRole(user.role.name, user.teamName);
-    notifyListeners();
-    return user;
+    _lastError = result.error ?? 'ID Pengguna atau kata sandi tidak sesuai.';
+    return null;
   }
 
-  /// Ganti kata sandi untuk user yang sedang login (berlaku untuk semua role: Admin/Leader/Teknisi).
+  /// Ganti kata sandi.
+  /// Mengirim ke backend PUT /api/auth/change-password jika user login via
+  /// backend (ada Bearer token). Fallback ke Firestore jika tidak ada token.
   Future<({bool success, String? error})> changePassword({
     required String currentPassword,
     required String newPassword,
@@ -226,7 +285,6 @@ class AuthService extends ChangeNotifier {
     if (user == null) {
       return (success: false, error: 'Sesi login tidak ditemukan.');
     }
-
     final cleanCurrent = currentPassword.trim();
     final cleanNew = newPassword.trim();
     final cleanUsername = _normalizeUsername(user.username);
@@ -244,18 +302,59 @@ class AuthService extends ChangeNotifier {
       );
     }
 
+    // Coba kirim ke backend PUT /api/auth/change-password
+    final token = await ApiService.getAuthToken();
+    if (token != null && token.isNotEmpty) {
+      try {
+        final baseUrl = await ApiService.getPublicBaseUrl();
+        final response = await http
+            .put(
+              Uri.parse('$baseUrl/api/auth/change-password'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'Authorization': 'Bearer $token',
+              },
+              body: jsonEncode({
+                'oldPassword': cleanCurrent,
+                'newPassword': cleanNew,
+              }),
+            )
+            .timeout(const Duration(seconds: 15));
+
+        if (response.statusCode == 200) {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map && decoded['success'] == true) {
+            return (success: true, error: null);
+          }
+        }
+
+        try {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map) {
+            final serverError =
+                (decoded['error'] ?? decoded['message'] ?? '').toString().trim();
+            if (serverError.isNotEmpty) {
+              return (success: false, error: serverError);
+            }
+          }
+        } catch (_) {}
+      } catch (e) {
+        debugPrint('[AuthService] changePassword backend error: $e');
+      }
+    }
+
+    // Fallback ke Firestore app_users
     try {
       final docRef = FirebaseFirestore.instance
           .collection(_usersCollection)
           .doc(cleanUsername);
       final snap = await docRef.get();
-
       if (snap.exists && snap.data() != null) {
         final storedHash = (snap.data()!['passwordHash'] ?? '').toString();
         if (storedHash != _hashPassword(cleanUsername, cleanCurrent)) {
           return (success: false, error: 'Kata sandi lama tidak sesuai.');
         }
-
         await docRef.set({
           'passwordHash': _hashPassword(cleanUsername, cleanNew),
           'updatedAtIso': DateTime.now().toIso8601String(),
@@ -263,28 +362,7 @@ class AuthService extends ChangeNotifier {
         return (success: true, error: null);
       }
 
-      // Jika akun berasal dari backend Go Fiber lama, verifikasi password lama dulu ke backend
-      final verify = await ApiService.login(
-        username: user.username,
-        password: cleanCurrent,
-      );
-      if (!verify.success) {
-        return (success: false, error: 'Kata sandi lama tidak sesuai.');
-      }
-
-      // Simpan akun & password baru ke Firestore agar login berikutnya langsung memakai password baru
-      await docRef.set({
-        'id': user.id.isNotEmpty ? user.id : 'usr_$cleanUsername',
-        'username': cleanUsername,
-        'fullName': user.fullName.isNotEmpty ? user.fullName : user.username,
-        'email': user.email,
-        'role': user.role.name,
-        'teamName': user.teamName,
-        'passwordHash': _hashPassword(cleanUsername, cleanNew),
-        'updatedAtIso': DateTime.now().toIso8601String(),
-      }, SetOptions(merge: true));
-
-      return (success: true, error: null);
+      return (success: false, error: 'Akun tidak ditemukan di server.');
     } catch (e) {
       debugPrint('[AuthService] changePassword error: $e');
       return (
@@ -294,12 +372,10 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  /// Ambil daftar semua teknisi terdaftar dari Firestore (`role == 'technician'`)
-  /// digabung dengan daftar tim bawaan agar Leader dapat memilih berapa saja.
+  /// Ambil daftar teknisi dari backend (via fetchAllUsers) + daftar bawaan.
   static Future<List<String>> fetchAvailableTechnicians() async {
     final result = <String>[];
     final seenLower = <String>{};
-
     void addUnique(String raw) {
       final trimmed = raw.trim();
       if (trimmed.isEmpty) return;
@@ -309,44 +385,103 @@ class AuthService extends ChangeNotifier {
       }
     }
 
+    // Coba ambil dari backend via AuthService instance
+    try {
+      final authService = AuthService();
+      final users = await authService.fetchAllUsers();
+      for (final u in users) {
+        if (u.role == UserRole.technician) {
+          addUnique(u.teamName ?? u.fullName);
+        }
+      }
+    } catch (e) {
+      debugPrint('[AuthService] fetchAvailableTechnicians backend error: $e');
+    }
+
+    // Fallback: ambil dari Firestore app_users
     try {
       final snap = await FirebaseFirestore.instance
           .collection(_usersCollection)
           .where('role', isEqualTo: UserRole.technician.name)
           .get();
-
       for (final doc in snap.docs) {
         final data = doc.data();
-        final name = (data['teamName'] ?? data['fullName'] ?? data['username'] ?? '')
-            .toString()
-            .trim();
+        final name =
+            (data['teamName'] ?? data['fullName'] ?? data['username'] ?? '')
+                .toString()
+                .trim();
         addUnique(name);
       }
     } catch (e) {
-      debugPrint('[AuthService] fetchAvailableTechnicians error: $e');
+      debugPrint('[AuthService] fetchAvailableTechnicians firestore error: $e');
     }
 
     for (final team in defaultTechnicianTeams) {
       addUnique(team);
     }
-
     return result;
   }
 
-  /// Ambil seluruh akun user terdaftar di Firestore (`app_users`) untuk dikelola Admin.
+  /// Ambil semua user dari backend GET /api/admin/users.
+  /// Fallback ke Firestore app_users jika backend tidak terjangkau.
   Future<List<UserModel>> fetchAllUsers() async {
+    // Coba ambil dari backend
+    try {
+      final baseUrl = await ApiService.getPublicBaseUrl();
+      final headers = await ApiService.buildAuthHeaders();
+      final response = await http
+          .get(
+            Uri.parse('$baseUrl/api/admin/users'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 20));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded['success'] == true) {
+          final rawList = decoded['data'];
+          if (rawList is List) {
+            final users = <UserModel>[];
+            for (final item in rawList) {
+              if (item is Map) {
+                final m = Map<String, dynamic>.from(item);
+                users.add(UserModel(
+                  id: (m['id'] ?? '').toString(),
+                  username: (m['username'] ?? '').toString(),
+                  password: '',
+                  fullName: (m['fullName'] ?? '').toString().trim(),
+                  role: _parseRole((m['role'] ?? '').toString()),
+                  teamName: (m['technicianTeam'] ?? '').toString().isNotEmpty
+                      ? (m['technicianTeam'] ?? '').toString()
+                      : null,
+                  email: (m['email'] ?? '').toString().trim(),
+                ));
+              }
+            }
+            users.sort((a, b) {
+              final roleCmp = a.role.index.compareTo(b.role.index);
+              if (roleCmp != 0) return roleCmp;
+              return a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase());
+            });
+            return users;
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('[AuthService] fetchAllUsers backend error: $e');
+    }
+
+    // Fallback ke Firestore app_users
     try {
       final snap = await FirebaseFirestore.instance
           .collection(_usersCollection)
           .get();
-
       final users = <UserModel>[];
       for (final doc in snap.docs) {
         final data = doc.data();
         final username = (data['username'] ?? doc.id).toString().trim();
         final role = _parseRole((data['role'] ?? '').toString());
         final rawTeam = (data['teamName'] ?? '').toString().trim();
-
         users.add(
           UserModel(
             id: (data['id'] ?? 'usr_$username').toString(),
@@ -359,7 +494,6 @@ class AuthService extends ChangeNotifier {
           ),
         );
       }
-
       users.sort((a, b) {
         final roleCmp = a.role.index.compareTo(b.role.index);
         if (roleCmp != 0) return roleCmp;
@@ -367,12 +501,14 @@ class AuthService extends ChangeNotifier {
       });
       return users;
     } catch (e) {
-      debugPrint('[AuthService] fetchAllUsers error: $e');
+      debugPrint('[AuthService] fetchAllUsers firestore error: $e');
       return [];
     }
   }
 
-  /// Admin: Reset kata sandi user mana saja tanpa perlu kata sandi lama.
+  /// Admin: Reset kata sandi user.
+  /// Mengirim ke backend PUT /api/admin/users/:id.
+  /// Fallback ke Firestore jika backend tidak terjangkau.
   Future<({bool success, String? error})> adminResetPassword({
     required String username,
     required String newPassword,
@@ -387,6 +523,49 @@ class AuthService extends ChangeNotifier {
       return (success: false, error: 'Kata sandi baru minimal 6 karakter.');
     }
 
+    // Cari user ID dari daftar user
+    final users = await fetchAllUsers();
+    final target = users.where(
+      (u) => u.username.toLowerCase() == cleanUsername,
+    );
+    final targetId = target.isNotEmpty ? target.first.id : '';
+
+    // Coba kirim ke backend PUT /api/admin/users/:id
+    if (targetId.isNotEmpty) {
+      try {
+        final baseUrl = await ApiService.getPublicBaseUrl();
+        final headers = await ApiService.buildAuthHeaders();
+        final response = await http
+            .put(
+              Uri.parse('$baseUrl/api/admin/users/$targetId'),
+              headers: headers,
+              body: jsonEncode({'password': cleanNew}),
+            )
+            .timeout(const Duration(seconds: 15));
+
+        if (response.statusCode == 200) {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map && decoded['success'] == true) {
+            return (success: true, error: null);
+          }
+        }
+
+        try {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map) {
+            final serverError =
+                (decoded['error'] ?? decoded['message'] ?? '').toString().trim();
+            if (serverError.isNotEmpty) {
+              return (success: false, error: serverError);
+            }
+          }
+        } catch (_) {}
+      } catch (e) {
+        debugPrint('[AuthService] adminResetPassword backend error: $e');
+      }
+    }
+
+    // Fallback ke Firestore app_users
     try {
       final docRef = FirebaseFirestore.instance
           .collection(_usersCollection)
@@ -395,7 +574,6 @@ class AuthService extends ChangeNotifier {
       if (!snap.exists) {
         return (success: false, error: 'Akun "$cleanUsername" tidak ditemukan.');
       }
-
       await docRef.set({
         'passwordHash': _hashPassword(cleanUsername, cleanNew),
         'updatedAtIso': DateTime.now().toIso8601String(),
@@ -410,7 +588,9 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  /// Admin: Hapus akun user terdaftar di Firestore (`app_users`).
+  /// Admin: Hapus akun user.
+  /// Mengirim ke backend DELETE /api/admin/users/:id.
+  /// Fallback ke Firestore jika backend tidak terjangkau.
   Future<({bool success, String? error})> adminDeleteUser(
     String username,
   ) async {
@@ -429,6 +609,48 @@ class AuthService extends ChangeNotifier {
       );
     }
 
+    // Cari user ID dari daftar user
+    final users = await fetchAllUsers();
+    final target = users.where(
+      (u) => u.username.toLowerCase() == cleanUsername,
+    );
+    final targetId = target.isNotEmpty ? target.first.id : '';
+
+    // Coba kirim ke backend DELETE /api/admin/users/:id
+    if (targetId.isNotEmpty) {
+      try {
+        final baseUrl = await ApiService.getPublicBaseUrl();
+        final headers = await ApiService.buildAuthHeaders();
+        final response = await http
+            .delete(
+              Uri.parse('$baseUrl/api/admin/users/$targetId'),
+              headers: headers,
+            )
+            .timeout(const Duration(seconds: 15));
+
+        if (response.statusCode == 200) {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map && decoded['success'] == true) {
+            return (success: true, error: null);
+          }
+        }
+
+        try {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map) {
+            final serverError =
+                (decoded['error'] ?? decoded['message'] ?? '').toString().trim();
+            if (serverError.isNotEmpty) {
+              return (success: false, error: serverError);
+            }
+          }
+        } catch (_) {}
+      } catch (e) {
+        debugPrint('[AuthService] adminDeleteUser backend error: $e');
+      }
+    }
+
+    // Fallback ke Firestore app_users
     try {
       await FirebaseFirestore.instance
           .collection(_usersCollection)
@@ -446,7 +668,6 @@ class AuthService extends ChangeNotifier {
 
   Future<void> logout() async {
     await FcmService.unsubscribeAll();
-
     _currentUser = null;
     _lastError = null;
     notifyListeners();
