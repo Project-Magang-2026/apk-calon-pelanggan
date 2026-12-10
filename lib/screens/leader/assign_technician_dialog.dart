@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../models/customer_model.dart';
+import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
@@ -14,10 +15,9 @@ class AssignTechnicianDialog extends StatefulWidget {
 }
 
 class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
-  List<String> _availableTechnicians = List<String>.from(
-    AuthService.defaultTechnicianTeams,
-  );
+  List<UserModel> _registeredTechnicians = [];
   bool _isLoadingTechnicians = true;
+  String? _loadTechError;
 
   final List<String> _timeSlots = const [
     '08:00 - 10:00',
@@ -29,6 +29,8 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
   final Set<String> _selectedTechnicians = {};
   late DateTime _selectedDate;
   late String _selectedSlot;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
   late TextEditingController _notesController;
   bool _isSaving = false;
 
@@ -41,9 +43,6 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
         final name = part.trim();
         if (name.isNotEmpty) {
           _selectedTechnicians.add(name);
-          if (!_availableTechnicians.contains(name)) {
-            _availableTechnicians.insert(0, name);
-          }
         }
       }
     }
@@ -58,28 +57,70 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
     _loadRegisteredTechnicians();
   }
 
+  String _displayNameOf(UserModel tech) {
+    return tech.fullName.trim().isNotEmpty
+        ? tech.fullName.trim()
+        : tech.username.trim();
+  }
+
+  bool _isTechSelected(UserModel tech) {
+    final displayLower = _displayNameOf(tech).toLowerCase();
+    final usernameLower = tech.username.trim().toLowerCase();
+    return _selectedTechnicians.any((selected) {
+      final s = selected.trim().toLowerCase();
+      return s == displayLower ||
+          (usernameLower.isNotEmpty && s == usernameLower);
+    });
+  }
+
+  void _toggleTechnician(UserModel tech) {
+    final displayName = _displayNameOf(tech);
+    final displayLower = displayName.toLowerCase();
+    final usernameLower = tech.username.trim().toLowerCase();
+
+    setState(() {
+      if (_isTechSelected(tech)) {
+        _selectedTechnicians.removeWhere((selected) {
+          final s = selected.trim().toLowerCase();
+          return s == displayLower ||
+              (usernameLower.isNotEmpty && s == usernameLower);
+        });
+      } else {
+        _selectedTechnicians.add(displayName);
+      }
+    });
+  }
+
   Future<void> _loadRegisteredTechnicians() async {
-    final fetched = await AuthService.fetchAvailableTechnicians();
+    if (mounted && !_isLoadingTechnicians) {
+      setState(() {
+        _isLoadingTechnicians = true;
+        _loadTechError = null;
+      });
+    }
+    final fetched = await AuthService.fetchRegisteredTechnicians();
     if (!mounted) return;
     setState(() {
-      final merged = <String>[];
-      final seen = <String>{};
-      for (final name in [...fetched, ..._selectedTechnicians]) {
-        final clean = name.trim();
-        if (clean.isNotEmpty && seen.add(clean.toLowerCase())) {
-          merged.add(clean);
-        }
-      }
-      _availableTechnicians = merged;
-      if (_selectedTechnicians.isEmpty && _availableTechnicians.isNotEmpty) {
-        _selectedTechnicians.add(_availableTechnicians.first);
-      }
+      _registeredTechnicians = fetched;
+      _loadTechError =
+          fetched.isEmpty ? AuthService.lastTechnicianFetchError : null;
       _isLoadingTechnicians = false;
     });
   }
 
+  List<UserModel> get _filteredTechnicians {
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return _registeredTechnicians;
+    return _registeredTechnicians.where((u) {
+      return u.fullName.toLowerCase().contains(q) ||
+          u.username.toLowerCase().contains(q) ||
+          u.email.toLowerCase().contains(q);
+    }).toList();
+  }
+
   @override
   void dispose() {
+    _searchController.dispose();
     _notesController.dispose();
     super.dispose();
   }
@@ -121,7 +162,9 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: AppConstants.brandRed,
-          content: Text('Pilih minimal 1 teknisi untuk diterjunkan ke lokasi.'),
+          content: Text(
+            'Tambahkan minimal 1 teknisi terdaftar untuk meluncur ke lokasi.',
+          ),
         ),
       );
       return;
@@ -164,6 +207,7 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final filteredTechs = _filteredTechnicians;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -243,19 +287,33 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
             ),
             const SizedBox(height: 18),
 
-            // 1. Pilih Teknisi Lapangan (Multi-Select bebas sesuai kebutuhan Leader)
+            // 1. Pilih Teknisi Terdaftar (berdasarkan role Teknisi)
             Row(
               children: [
                 const Expanded(
-                  child: Text(
-                    'Teknisi Lapangan (Bisa Pilih Lebih dari 1)',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppConstants.textPrimary,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Pilih Teknisi ke Lokasi',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppConstants.textPrimary,
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Otomatis terdeteksi dari akun terdaftar ber-role Teknisi',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppConstants.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+                const SizedBox(width: 6),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -268,7 +326,7 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
                     borderRadius: BorderRadius.circular(AppStyle.radiusPill),
                   ),
                   child: Text(
-                    '${_selectedTechnicians.length} dipilih',
+                    '${_selectedTechnicians.length} orang',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
@@ -278,87 +336,325 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
                     ),
                   ),
                 ),
+                IconButton(
+                  tooltip: 'Muat ulang daftar teknisi',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: (_isSaving || _isLoadingTechnicians)
+                      ? null
+                      : _loadRegisteredTechnicians,
+                  icon: const Icon(
+                    Icons.refresh_rounded,
+                    size: 18,
+                    color: AppConstants.textSecondary,
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 8),
-            if (_isLoadingTechnicians)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 8),
-                child: LinearProgressIndicator(minHeight: 2),
-              ),
-            ..._availableTechnicians.map((tech) {
-              final bool selected = _selectedTechnicians.contains(tech);
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(AppStyle.radiusControl),
-                  onTap: _isSaving
-                      ? null
-                      : () {
-                          setState(() {
-                            if (selected) {
-                              _selectedTechnicians.remove(tech);
-                            } else {
-                              _selectedTechnicians.add(tech);
-                            }
-                          });
-                        },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
+
+            // Chip Teknisi yang Sudah Ditambahkan untuk Meluncur
+            if (_selectedTechnicians.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _selectedTechnicians.map((name) {
+                  return Container(
+                    padding: const EdgeInsets.only(
+                      left: 10,
+                      right: 4,
+                      top: 5,
+                      bottom: 5,
                     ),
                     decoration: BoxDecoration(
-                      color: selected
-                          ? AppConstants.brandNavySoft
-                          : AppConstants.surfaceSecondary,
-                      borderRadius:
-                          BorderRadius.circular(AppStyle.radiusControl),
+                      color: AppConstants.brandNavySoft,
+                      borderRadius: BorderRadius.circular(AppStyle.radiusPill),
                       border: Border.all(
-                        color: selected
-                            ? AppConstants.brandNavy
-                            : AppConstants.hairlineBorder,
-                        width: selected ? 1.4 : 1.0,
+                        color: AppConstants.brandNavy.withValues(alpha: 0.35),
                       ),
                     ),
                     child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.engineering_outlined,
-                          size: 18,
-                          color: selected
-                              ? AppConstants.brandNavy
-                              : AppConstants.textSecondary,
+                        const Icon(
+                          Icons.person_rounded,
+                          size: 14,
+                          color: AppConstants.brandNavy,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
+                        const SizedBox(width: 5),
+                        Flexible(
                           child: Text(
-                            tech,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight:
-                                  selected ? FontWeight.w600 : FontWeight.w500,
-                              color: selected
-                                  ? AppConstants.brandNavy
-                                  : AppConstants.textPrimary,
+                            name,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppConstants.brandNavy,
                             ),
                           ),
                         ),
-                        Icon(
-                          selected
-                              ? Icons.check_box_rounded
-                              : Icons.check_box_outline_blank_rounded,
-                          size: 20,
-                          color: selected
-                              ? AppConstants.brandNavy
-                              : AppConstants.textTertiary,
+                        const SizedBox(width: 2),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: _isSaving
+                              ? null
+                              : () {
+                                  setState(() {
+                                    _selectedTechnicians.remove(name);
+                                  });
+                                },
+                          child: const Padding(
+                            padding: EdgeInsets.all(2),
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 15,
+                              color: AppConstants.brandNavy,
+                            ),
+                          ),
                         ),
                       ],
                     ),
+                  );
+                }).toList(),
+              ),
+            ],
+            const SizedBox(height: 10),
+
+            // Pencarian Teknisi Terdaftar
+            if (_registeredTechnicians.isNotEmpty) ...[
+              TextField(
+                controller: _searchController,
+                enabled: !_isSaving,
+                onChanged: (v) => setState(() => _searchQuery = v),
+                decoration: InputDecoration(
+                  hintText: 'Cari nama atau username teknisi...',
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 17),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        )
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+
+            if (_isLoadingTechnicians)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Column(
+                  children: [
+                    LinearProgressIndicator(minHeight: 2.5),
+                    SizedBox(height: 8),
+                    Text(
+                      'Mendeteksi akun teknisi terdaftar...',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppConstants.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (_registeredTechnicians.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+                decoration: AppStyle.groupedWell(),
+                child: Row(
+                  children: [
+                    Icon(
+                      _loadTechError != null
+                          ? Icons.error_outline_rounded
+                          : Icons.engineering_outlined,
+                      size: 18,
+                      color: _loadTechError != null
+                          ? AppConstants.brandRed
+                          : AppConstants.textSecondary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _loadTechError != null
+                            ? 'Gagal memuat daftar teknisi ($_loadTechError). Pastikan endpoint daftar user dapat diakses oleh Leader.'
+                            : 'Belum ada akun dengan role Teknisi yang terdaftar.',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppConstants.textSecondary,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _isSaving ? null : _loadRegisteredTechnicians,
+                      child: const Text(
+                        'Muat Ulang',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (filteredTechs.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+                decoration: AppStyle.groupedWell(),
+                child: Text(
+                  'Tidak ada teknisi yang cocok dengan "$_searchQuery".',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppConstants.textSecondary,
                   ),
                 ),
-              );
-            }),
+              )
+            else
+              ...filteredTechs.map((tech) {
+                final bool selected = _isTechSelected(tech);
+                final displayName = _displayNameOf(tech);
+                final initial = displayName.isNotEmpty
+                    ? displayName[0].toUpperCase()
+                    : '?';
+
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: InkWell(
+                    borderRadius:
+                        BorderRadius.circular(AppStyle.radiusControl),
+                    onTap: _isSaving ? null : () => _toggleTechnician(tech),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? AppConstants.brandNavySoft
+                            : AppConstants.surfaceSecondary,
+                        borderRadius:
+                            BorderRadius.circular(AppStyle.radiusControl),
+                        border: Border.all(
+                          color: selected
+                              ? AppConstants.brandNavy
+                              : AppConstants.hairlineBorder,
+                          width: selected ? 1.4 : 1.0,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 17,
+                            backgroundColor: selected
+                                ? AppConstants.brandNavy
+                                : AppConstants.surfacePrimary,
+                            child: Text(
+                              initial,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: selected
+                                    ? Colors.white
+                                    : AppConstants.brandNavy,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  displayName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: selected
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
+                                    color: selected
+                                        ? AppConstants.brandNavy
+                                        : AppConstants.textPrimary,
+                                  ),
+                                ),
+                                if (tech.username.trim().isNotEmpty) ...[
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    '@${tech.username} • Teknisi',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppConstants.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? AppConstants.brandNavy
+                                  : AppConstants.surfacePrimary,
+                              borderRadius:
+                                  BorderRadius.circular(AppStyle.radiusPill),
+                              border: Border.all(
+                                color: selected
+                                    ? AppConstants.brandNavy
+                                    : AppConstants.hairlineBorderStrong,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  selected
+                                      ? Icons.check_rounded
+                                      : Icons.add_rounded,
+                                  size: 14,
+                                  color: selected
+                                      ? Colors.white
+                                      : AppConstants.brandNavy,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  selected ? 'Dipilih' : 'Tambah',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: selected
+                                        ? Colors.white
+                                        : AppConstants.brandNavy,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
             const SizedBox(height: 10),
 
             // 2. Tanggal Instalasi
@@ -477,7 +773,8 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
               controller: _notesController,
               maxLines: 2,
               decoration: const InputDecoration(
-                hintText: 'Contoh: Tarik dari ODP-CKD-04 Port 3, rumah pagar hitam',
+                hintText:
+                    'Contoh: Tarik dari ODP-CKD-04 Port 3, rumah pagar hitam',
               ),
             ),
             const SizedBox(height: 20),
@@ -499,7 +796,9 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
                       )
                     : const Icon(Icons.check_rounded, size: 19),
                 label: Text(
-                  _isSaving ? 'Menyimpan Jadwal...' : 'Tetapkan Jadwal Teknisi',
+                  _isSaving
+                      ? 'Menyimpan Jadwal...'
+                      : 'Tetapkan Jadwal Teknisi',
                 ),
               ),
             ),

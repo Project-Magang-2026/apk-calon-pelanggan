@@ -53,7 +53,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ? 'Admin Dispatcher'
           : user.isLeader
               ? 'Leader Lapangan'
-              : (user.teamName ?? 'Teknisi');
+              : 'Teknisi Lapangan';
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -78,11 +78,16 @@ class _LoginScreenState extends State<LoginScreen> {
           (route) => false,
         );
       } else {
+        final technicianIdentity = user.fullName.trim().isNotEmpty
+            ? user.fullName.trim()
+            : (user.teamName != null && user.teamName!.trim().isNotEmpty
+                ? user.teamName!.trim()
+                : user.username);
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(
             builder: (_) => TechnicianDashboardScreen(
-              technicianName: user.teamName ?? 'Tim Alpha (Budi & Doni)',
+              technicianName: technicianIdentity,
             ),
           ),
           (route) => false,
@@ -176,7 +181,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Gunakan akun resmi Admin, Leader, atau Tim Teknisi.',
+                            'Gunakan akun resmi Admin, Leader, atau Teknisi.',
                             style: TextStyle(
                               fontSize: 13,
                               color: AppConstants.textSecondary,
@@ -243,7 +248,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               color: AppConstants.textPrimary,
                             ),
                             decoration: const InputDecoration(
-                              hintText: 'admin / leader / tek_alpha',
+                              hintText: 'admin / leader / teknisi',
                               prefixIcon: Icon(
                                 Icons.person_outline_rounded,
                                 size: 20,

@@ -12,12 +12,9 @@ class AuthService extends ChangeNotifier {
   AuthService._internal();
 
   static const String _usersCollection = 'app_users';
+  static const String _backendUsersCollection = 'users';
 
-  static const List<String> defaultTechnicianTeams = [
-    'Tim Alpha (Budi & Doni)',
-    'Tim Beta (Agus & Rian)',
-    'Tim Gamma (Eko & Fajar)',
-  ];
+  static String? lastTechnicianFetchError;
 
   UserModel? _currentUser;
   String? _lastError;
@@ -210,17 +207,23 @@ class AuthService extends ChangeNotifier {
       final team = (data['technicianTeam'] ?? data['teamName'] ?? '')
           .toString()
           .trim();
+      final fullName = (data['fullName'] ?? '').toString().trim();
       final user = UserModel(
         id: (data['id'] ?? '').toString(),
         username: (data['username'] ?? cleanUsername).toString(),
         password: '',
-        fullName: (data['fullName'] ?? '').toString(),
+        fullName: fullName,
         role: role,
         teamName: team.isNotEmpty ? team : null,
         email: (data['email'] ?? '').toString(),
       );
       _currentUser = user;
-      await FcmService.subscribeToRole(user.role.name, user.teamName);
+      final technicianIdentity = role == UserRole.technician
+          ? (fullName.isNotEmpty
+              ? fullName
+              : (team.isNotEmpty ? team : user.username))
+          : null;
+      await FcmService.subscribeToRole(user.role.name, technicianIdentity);
       notifyListeners();
       return user;
     }
@@ -247,14 +250,13 @@ class AuthService extends ChangeNotifier {
         }
         await ApiService.setAuthToken(null);
 
-        final rawTeam = (data['teamName'] ?? data['fullName'] ?? '')
-            .toString()
-            .trim();
+        final rawTeam = (data['teamName'] ?? '').toString().trim();
+        final fullName = (data['fullName'] ?? cleanUsername).toString().trim();
         final user = UserModel(
           id: (data['id'] ?? 'usr_$cleanUsername').toString(),
           username: cleanUsername,
           password: '',
-          fullName: (data['fullName'] ?? cleanUsername).toString(),
+          fullName: fullName,
           role: role,
           teamName: role == UserRole.technician && rawTeam.isNotEmpty
               ? rawTeam
@@ -262,7 +264,12 @@ class AuthService extends ChangeNotifier {
           email: (data['email'] ?? '').toString(),
         );
         _currentUser = user;
-        await FcmService.subscribeToRole(user.role.name, user.teamName);
+        final technicianIdentity = role == UserRole.technician
+            ? (fullName.isNotEmpty
+                ? fullName
+                : (rawTeam.isNotEmpty ? rawTeam : cleanUsername))
+            : null;
+        await FcmService.subscribeToRole(user.role.name, technicianIdentity);
         notifyListeners();
         return user;
       }
@@ -372,60 +379,108 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  /// Ambil daftar teknisi dari backend (via fetchAllUsers) + daftar bawaan.
-  static Future<List<String>> fetchAvailableTechnicians() async {
-    final result = <String>[];
-    final seenLower = <String>{};
-    void addUnique(String raw) {
-      final trimmed = raw.trim();
-      if (trimmed.isEmpty) return;
-      final lower = trimmed.toLowerCase();
-      if (seenLower.add(lower)) {
-        result.add(trimmed);
+  UserModel _parseUserFromMap(Map<String, dynamic> m, {String? fallbackId}) {
+    String pickStr(List<String> keys) {
+      for (final k in keys) {
+        final v = m[k];
+        if (v != null) {
+          final s = v.toString().trim();
+          if (s.isNotEmpty) return s;
+        }
+      }
+      return '';
+    }
+
+    final rawUsername = pickStr(['username', 'Username', 'user_name']);
+    final username =
+        rawUsername.isNotEmpty ? rawUsername : (fallbackId ?? '').trim();
+    final fullName =
+        pickStr(['fullName', 'full_name', 'FullName', 'name', 'Name']);
+    final rawRole = pickStr(['role', 'Role']);
+    final rawTeam = pickStr([
+      'technicianTeam',
+      'technician_team',
+      'TechnicianTeam',
+      'teamName',
+      'team_name',
+      'TeamName',
+    ]);
+    final email = pickStr(['email', 'Email']);
+    final id = pickStr(['id', 'ID', 'Id', '_id']);
+
+    return UserModel(
+      id: id.isNotEmpty ? id : (fallbackId ?? 'usr_$username'),
+      username: username,
+      password: '',
+      fullName: fullName.isNotEmpty ? fullName : username,
+      role: _parseRole(rawRole),
+      teamName: rawTeam.isNotEmpty ? rawTeam : null,
+      email: email,
+    );
+  }
+
+  /// Ambil daftar akun user dengan role Teknisi dari database
+  /// (backend GET /api/admin/users, fallback ke Firestore `users` / `app_users`).
+  static Future<List<UserModel>> fetchRegisteredTechnicians() async {
+    lastTechnicianFetchError = null;
+    final result = <UserModel>[];
+    final seenKeys = <String>{};
+
+    void addUnique(UserModel user) {
+      if (user.role != UserRole.technician) return;
+      final displayName = user.fullName.trim().isNotEmpty
+          ? user.fullName.trim()
+          : user.username.trim();
+      if (displayName.isEmpty) return;
+      final key = user.username.trim().isNotEmpty
+          ? user.username.trim().toLowerCase()
+          : displayName.toLowerCase();
+      if (seenKeys.add(key)) {
+        result.add(user);
       }
     }
 
-    // Coba ambil dari backend via AuthService instance
     try {
       final authService = AuthService();
       final users = await authService.fetchAllUsers();
       for (final u in users) {
-        if (u.role == UserRole.technician) {
-          addUnique(u.teamName ?? u.fullName);
-        }
+        addUnique(u);
       }
+      result.sort(
+        (a, b) => a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()),
+      );
     } catch (e) {
-      debugPrint('[AuthService] fetchAvailableTechnicians backend error: $e');
+      lastTechnicianFetchError = e.toString();
+      debugPrint('[AuthService] fetchRegisteredTechnicians error: $e');
     }
 
-    // Fallback: ambil dari Firestore app_users
-    try {
-      final snap = await FirebaseFirestore.instance
-          .collection(_usersCollection)
-          .where('role', isEqualTo: UserRole.technician.name)
-          .get();
-      for (final doc in snap.docs) {
-        final data = doc.data();
-        final name =
-            (data['teamName'] ?? data['fullName'] ?? data['username'] ?? '')
-                .toString()
-                .trim();
-        addUnique(name);
-      }
-    } catch (e) {
-      debugPrint('[AuthService] fetchAvailableTechnicians firestore error: $e');
-    }
+    return result;
+  }
 
-    for (final team in defaultTechnicianTeams) {
-      addUnique(team);
+  /// Ambil daftar nama teknisi terdaftar dari database (berdasarkan role Teknisi).
+  static Future<List<String>> fetchAvailableTechnicians() async {
+    final users = await fetchRegisteredTechnicians();
+    final result = <String>[];
+    final seenLower = <String>{};
+    for (final u in users) {
+      final displayName = u.fullName.trim().isNotEmpty
+          ? u.fullName.trim()
+          : u.username.trim();
+      if (displayName.isNotEmpty && seenLower.add(displayName.toLowerCase())) {
+        result.add(displayName);
+      }
     }
     return result;
   }
 
   /// Ambil semua user dari backend GET /api/admin/users.
-  /// Fallback ke Firestore app_users jika backend tidak terjangkau.
+  /// Jika endpoint backend tidak mengembalikan 200 (misal role Leader dibatasi
+  /// atau server tidak terjangkau), fallback ke Firestore collection `users`
+  /// lalu `app_users`.
   Future<List<UserModel>> fetchAllUsers() async {
-    // Coba ambil dari backend
+    String? backendError;
+
+    // 1. Coba ambil dari backend Go Fiber
     try {
       final baseUrl = await ApiService.getPublicBaseUrl();
       final headers = await ApiService.buildAuthHeaders();
@@ -434,76 +489,99 @@ class AuthService extends ChangeNotifier {
             Uri.parse('$baseUrl/api/admin/users'),
             headers: headers,
           )
-          .timeout(const Duration(seconds: 20));
+          .timeout(const Duration(seconds: 35));
+
+      debugPrint(
+        '[AuthService] GET /api/admin/users -> ${response.statusCode}',
+      );
 
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
-        if (decoded is Map && decoded['success'] == true) {
-          final rawList = decoded['data'];
-          if (rawList is List) {
-            final users = <UserModel>[];
-            for (final item in rawList) {
-              if (item is Map) {
-                final m = Map<String, dynamic>.from(item);
-                users.add(UserModel(
-                  id: (m['id'] ?? '').toString(),
-                  username: (m['username'] ?? '').toString(),
-                  password: '',
-                  fullName: (m['fullName'] ?? '').toString().trim(),
-                  role: _parseRole((m['role'] ?? '').toString()),
-                  teamName: (m['technicianTeam'] ?? '').toString().isNotEmpty
-                      ? (m['technicianTeam'] ?? '').toString()
-                      : null,
-                  email: (m['email'] ?? '').toString().trim(),
-                ));
-              }
-            }
-            users.sort((a, b) {
-              final roleCmp = a.role.index.compareTo(b.role.index);
-              if (roleCmp != 0) return roleCmp;
-              return a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase());
-            });
-            return users;
+        dynamic rawList;
+        if (decoded is List) {
+          rawList = decoded;
+        } else if (decoded is Map) {
+          final dataField = decoded['data'];
+          if (dataField is List) {
+            rawList = dataField;
+          } else if (dataField is Map) {
+            rawList =
+                dataField['users'] ?? dataField['items'] ?? dataField['data'];
+          } else {
+            rawList = decoded['users'] ?? decoded['items'];
           }
         }
+
+        if (rawList is List) {
+          final users = <UserModel>[];
+          for (final item in rawList) {
+            if (item is Map) {
+              final map = Map<String, dynamic>.from(item);
+              final rawRole = (map['role'] ?? map['Role'] ?? '').toString();
+              if (rawRole.trim().isEmpty) continue;
+              users.add(_parseUserFromMap(map));
+            }
+          }
+          users.sort((a, b) {
+            final roleCmp = a.role.index.compareTo(b.role.index);
+            if (roleCmp != 0) return roleCmp;
+            return a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase());
+          });
+          lastTechnicianFetchError = null;
+          return users;
+        }
+      } else {
+        backendError = 'HTTP ${response.statusCode}';
       }
     } catch (e) {
+      backendError = e.toString();
       debugPrint('[AuthService] fetchAllUsers backend error: $e');
     }
 
-    // Fallback ke Firestore app_users
-    try {
-      final snap = await FirebaseFirestore.instance
-          .collection(_usersCollection)
-          .get();
-      final users = <UserModel>[];
-      for (final doc in snap.docs) {
-        final data = doc.data();
-        final username = (data['username'] ?? doc.id).toString().trim();
-        final role = _parseRole((data['role'] ?? '').toString());
-        final rawTeam = (data['teamName'] ?? '').toString().trim();
-        users.add(
-          UserModel(
-            id: (data['id'] ?? 'usr_$username').toString(),
-            username: username,
-            password: '',
-            fullName: (data['fullName'] ?? username).toString().trim(),
-            role: role,
-            teamName: rawTeam.isNotEmpty ? rawTeam : null,
-            email: (data['email'] ?? '').toString().trim(),
-          ),
+    // 2. Fallback ke Firestore collection `users` (collection utama backend),
+    // lalu `app_users` (legacy) jika `users` kosong atau gagal diakses.
+    String? firestoreError;
+    for (final collectionName in const [
+      _backendUsersCollection,
+      _usersCollection,
+    ]) {
+      try {
+        final snap = await FirebaseFirestore.instance
+            .collection(collectionName)
+            .get();
+        if (snap.docs.isEmpty) continue;
+
+        final users = <UserModel>[];
+        for (final doc in snap.docs) {
+          final data = doc.data();
+          final rawRole = (data['role'] ?? data['Role'] ?? '').toString();
+          if (rawRole.trim().isEmpty) continue;
+          final parsed = _parseUserFromMap(data, fallbackId: doc.id);
+          if (parsed.username.isNotEmpty || parsed.fullName.isNotEmpty) {
+            users.add(parsed);
+          }
+        }
+        if (users.isNotEmpty) {
+          users.sort((a, b) {
+            final roleCmp = a.role.index.compareTo(b.role.index);
+            if (roleCmp != 0) return roleCmp;
+            return a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase());
+          });
+          lastTechnicianFetchError = null;
+          return users;
+        }
+      } catch (e) {
+        firestoreError = e.toString();
+        debugPrint(
+          '[AuthService] fetchAllUsers firestore ($collectionName) error: $e',
         );
       }
-      users.sort((a, b) {
-        final roleCmp = a.role.index.compareTo(b.role.index);
-        if (roleCmp != 0) return roleCmp;
-        return a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase());
-      });
-      return users;
-    } catch (e) {
-      debugPrint('[AuthService] fetchAllUsers firestore error: $e');
-      return [];
     }
+
+    if (backendError != null || firestoreError != null) {
+      lastTechnicianFetchError = backendError ?? firestoreError;
+    }
+    return [];
   }
 
   /// Admin: Reset kata sandi user.

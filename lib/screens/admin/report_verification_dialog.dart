@@ -257,7 +257,7 @@ Widget _buildPhotoPreview(String? photoPath) {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
 children: [
-                      _infoRow('Tim Teknisi', c.assignedTechnician ?? '-'),
+                      _infoRow('Teknisi', c.assignedTechnician ?? '-'),
                       const SizedBox(height: 6),
                       _infoRow('ODP / Port', c.odpPortUsed ?? '-'),
                       const SizedBox(height: 6),

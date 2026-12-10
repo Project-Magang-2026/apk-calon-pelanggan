@@ -15,7 +15,7 @@ class TechnicianDashboardScreen extends StatefulWidget {
 
   const TechnicianDashboardScreen({
     super.key,
-    this.technicianName = 'Tim Alpha (Budi & Doni)',
+    required this.technicianName,
   });
 
   @override
@@ -117,7 +117,7 @@ Future<void> _contactCustomer(CustomerModel job) async {
       digits = '62${digits.substring(1)}';
     }
     final message = Uri.encodeComponent(
-      'Halo ${job.fullName}, kami dari tim teknisi ${AppBrandingService().appName} sedang menuju lokasi pemasangan internet Anda.',
+      'Halo ${job.fullName}, kami dari teknisi ${AppBrandingService().appName} sedang menuju lokasi pemasangan internet Anda.',
     );
     final waUri = Uri.parse('https://wa.me/$digits?text=$message');
     final telUri = Uri.parse('tel:${job.phoneNumber}');

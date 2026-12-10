@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import '../../models/customer_model.dart';
+import '../../models/user_model.dart';
 import '../../services/api_service.dart';
+import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
 import '../../models/package_model.dart';
@@ -38,11 +40,12 @@ final List<PackageModel> _availablePackages = [];
 
   DateTime _selectedDate = DateTime.now().add(const Duration(days: 1));
   final TextEditingController _slotController = TextEditingController();
-  String _selectedTechnician = 'Tim Alpha (Budi & Doni)';
+  final List<UserModel> _registeredTechnicians = [];
+  final Set<String> _selectedTechnicians = {};
+  bool _isLoadingTechnicians = true;
   final TextEditingController _notesController = TextEditingController();
 
   // Diisi dinamis dari paket pelanggan di web + API server (tanpa hardcode)
-  final Map<String, int> _packagePrices = {};
   bool _isLoadingPackages = true;
   bool _isSubmitting = false;
 
@@ -54,12 +57,6 @@ final List<PackageModel> _availablePackages = [];
     'QRIS (Gopay/OVO/Dana)',
     'QRIS BCA',
     'Tunai via Teknisi / Kantor',
-  ];
-
-  final List<String> _technicians = [
-    'Tim Alpha (Budi & Doni)',
-    'Tim Beta (Agus & Rian)',
-    'Tim Gamma (Eko & Fajar)',
   ];
 
   @override
@@ -83,11 +80,36 @@ final List<PackageModel> _availablePackages = [];
         widget.customer.scheduledTimeSlot!.isNotEmpty) {
       _slotController.text = widget.customer.scheduledTimeSlot!;
     }
+    if (widget.customer.assignedTechnician != null &&
+        widget.customer.assignedTechnician!.trim().isNotEmpty) {
+      for (final part in widget.customer.assignedTechnician!.split(',')) {
+        final name = part.trim();
+        if (name.isNotEmpty) {
+          _selectedTechnicians.add(name);
+        }
+      }
+    }
     if (widget.customer.adminNotes != null) {
       _notesController.text = widget.customer.adminNotes!;
     }
 
     _loadPackagesFromWebsite();
+    if (widget.mode == ScheduleDialogMode.leaderSchedule) {
+      _loadRegisteredTechnicians();
+    } else {
+      _isLoadingTechnicians = false;
+    }
+  }
+
+  Future<void> _loadRegisteredTechnicians() async {
+    final fetched = await AuthService.fetchRegisteredTechnicians();
+    if (!mounted) return;
+    setState(() {
+      _registeredTechnicians
+        ..clear()
+        ..addAll(fetched);
+      _isLoadingTechnicians = false;
+    });
   }
 
  Future<void> _loadPackagesFromWebsite() async {
@@ -320,7 +342,7 @@ if (_availablePackages.isNotEmpty)
                 // ================= MODE 2: LEADER SCHEDULE =================
                 if (widget.mode == ScheduleDialogMode.leaderSchedule) ...[
                   _buildSectionTitle(
-                    'Atur Jadwal & Tim Teknisi Lapangan',
+                    'Atur Jadwal & Teknisi Lapangan',
                     Icons.engineering,
                   ),
                   const SizedBox(height: 6),
@@ -421,39 +443,78 @@ if (_availablePackages.isNotEmpty)
                         ),
                         const SizedBox(height: 8),
 
-                        const Text(
-                          'Tugaskan ke Tim Teknisi:',
-                          style: TextStyle(
+                        Text(
+                          'Pilih Teknisi Terdaftar (${_selectedTechnicians.length} dipilih):',
+                          style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: _selectedTechnician,
-                          decoration: const InputDecoration(
-                            filled: true,
-                            fillColor: Colors.white,
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
+                        const SizedBox(height: 6),
+                        if (_isLoadingTechnicians)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: LinearProgressIndicator(minHeight: 2),
+                          )
+                        else if (_registeredTechnicians.isEmpty)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: Colors.grey.shade300),
                             ),
-                            border: OutlineInputBorder(),
-                          ),
-                          items: _technicians.map((t) {
-                            return DropdownMenuItem(
-                              value: t,
-                              child: Text(
-                                t,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12),
+                            child: const Text(
+                              'Belum ada akun dengan role Teknisi yang terdaftar.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.black54,
                               ),
-                            );
-                          }).toList(),
-                          onChanged: (val) =>
-                              setState(() => _selectedTechnician = val!),
-                        ),
+                            ),
+                          )
+                        else
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: _registeredTechnicians.map((tech) {
+                              final name = tech.fullName.trim().isNotEmpty
+                                  ? tech.fullName.trim()
+                                  : tech.username.trim();
+                              final selected = _selectedTechnicians.any(
+                                (s) => s.toLowerCase() == name.toLowerCase(),
+                              );
+                              return FilterChip(
+                                label: Text(
+                                  name,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: selected
+                                        ? Colors.white
+                                        : Colors.black87,
+                                  ),
+                                ),
+                                selected: selected,
+                                selectedColor: AppConstants.primaryColor,
+                                checkmarkColor: Colors.white,
+                                backgroundColor: Colors.white,
+                                onSelected: (val) {
+                                  setState(() {
+                                    if (val) {
+                                      _selectedTechnicians.add(name);
+                                    } else {
+                                      _selectedTechnicians.removeWhere(
+                                        (s) =>
+                                            s.toLowerCase() ==
+                                            name.toLowerCase(),
+                                      );
+                                    }
+                                  });
+                                },
+                              );
+                            }).toList(),
+                          ),
                         const SizedBox(height: 8),
 
                         TextField(
@@ -819,13 +880,26 @@ final ok = await CustomerRepository()
                                   );
                                   return;
                                 }
+                                final assignedTech =
+                                    _selectedTechnicians.join(', ');
+                                if (assignedTech.isEmpty) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Mohon pilih minimal 1 teknisi terdaftar terlebih dahulu.',
+                                      ),
+                                      backgroundColor: Colors.orange,
+                                    ),
+                                  );
+                                  return;
+                                }
                                 setState(() => _isSubmitting = true);
                                 final ok = await CustomerRepository()
                                     .scheduleAndAssignTechnician(
                                       customerId: widget.customer.id,
                                       scheduledDate: _selectedDate,
                                       scheduledTimeSlot: manualSlot,
-                                      assignedTechnician: _selectedTechnician,
+                                      assignedTechnician: assignedTech,
                                       adminNotes:
                                           _notesController.text.trim().isEmpty
                                           ? null
@@ -838,7 +912,7 @@ final ok = await CustomerRepository()
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
                                       content: Text(
-                                        'Jadwal terkirim ke $_selectedTechnician dan Web Pelanggan.',
+                                        'Jadwal terkirim ke $assignedTech dan Web Pelanggan.',
                                       ),
                                       backgroundColor: Colors.green,
                                     ),

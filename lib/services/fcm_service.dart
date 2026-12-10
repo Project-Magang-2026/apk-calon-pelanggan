@@ -111,13 +111,16 @@ class FcmService {
     );
   }
 
-  /// Subscribe ke topic role + topic personal teknisi (mendukung tim bawaan maupun
-  /// teknisi baru hasil registrasi serta penugasan multi-teknisi).
-  static Future<void> subscribeToRole(String role, String? teamName) async {
+  /// Subscribe ke topic role + topic personal teknisi (mendukung penugasan
+  /// multi-teknisi sesuai akun terdaftar maupun nama yang ditambahkan manual).
+  static Future<void> subscribeToRole(
+    String role,
+    String? technicianName,
+  ) async {
     await unsubscribeAll();
 
     _activeRole = role.trim().toLowerCase();
-    _activeTechnicianName = teamName?.trim();
+    _activeTechnicianName = technicianName?.trim();
 
     final topicsToSubscribe = <String>{'role-${_activeRole!}'};
 
@@ -153,9 +156,6 @@ class FcmService {
       'role-admin',
       'role-leader',
       'role-technician',
-      'team-alpha',
-      'team-beta',
-      'team-gamma',
     };
 
     try {
@@ -176,7 +176,7 @@ class FcmService {
   }
 
   /// Mengubah string penugasan teknisi (termasuk multi-teknisi dipisah koma,
-  /// misal `"Budi Santoso, Tim Alpha (Budi & Doni)"`) menjadi daftar topic FCM valid.
+  /// misal `"Budi Santoso, Andi Pratama"`) menjadi daftar topic FCM valid.
   static List<String> topicsForAssignedTechnicians(String assignedTechnician) {
     final topics = <String>{};
     final parts = assignedTechnician
@@ -185,15 +185,6 @@ class FcmService {
         .where((e) => e.isNotEmpty);
 
     for (final name in parts) {
-      final lower = name.toLowerCase();
-      if (lower.contains('alpha')) {
-        topics.add('team-alpha');
-      } else if (lower.contains('beta')) {
-        topics.add('team-beta');
-      } else if (lower.contains('gamma')) {
-        topics.add('team-gamma');
-      }
-
       final slug = _slugifyTechnicianName(name);
       if (slug.isNotEmpty) {
         topics.add('tech-$slug');

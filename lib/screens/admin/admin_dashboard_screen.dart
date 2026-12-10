@@ -1895,7 +1895,7 @@ final ok = await _repository
               ],
             ),
 
-            // Baris 4: Tim Teknisi (jika sudah dijadwalkan)
+            // Baris 4: Teknisi (jika sudah dijadwalkan)
             if (customer.assignedTechnician != null &&
                 customer.assignedTechnician!.trim().isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -1909,7 +1909,7 @@ final ok = await _repository
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
-                      'Tim: ${customer.assignedTechnician}',
+                      'Teknisi: ${customer.assignedTechnician}',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../services/auth_service.dart';
 import '../utils/constants.dart';
 import 'admin/admin_dashboard_screen.dart';
 import 'auth/login_screen.dart';
@@ -14,13 +15,25 @@ class HomeRoleSelectorScreen extends StatefulWidget {
 }
 
 class _HomeRoleSelectorScreenState extends State<HomeRoleSelectorScreen> {
-  String _selectedTechnicianTeam = 'Tim Alpha (Budi & Doni)';
+  String? _selectedTechnician;
+  List<String> _technicians = [];
+  bool _isLoadingTechnicians = true;
 
-  final List<String> _technicianTeams = const [
-    'Tim Alpha (Budi & Doni)',
-    'Tim Beta (Agus & Rian)',
-    'Tim Gamma (Eko & Fajar)',
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadTechnicians();
+  }
+
+  Future<void> _loadTechnicians() async {
+    final fetched = await AuthService.fetchAvailableTechnicians();
+    if (!mounted) return;
+    setState(() {
+      _technicians = fetched;
+      _selectedTechnician = fetched.isNotEmpty ? fetched.first : null;
+      _isLoadingTechnicians = false;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -213,18 +226,29 @@ class _HomeRoleSelectorScreenState extends State<HomeRoleSelectorScreen> {
                           iconBg: AppConstants.brandRedSoft,
                           iconColor: AppConstants.brandRed,
                           onTap: () {
+                            final techName = (_selectedTechnician ?? '').trim();
+                            if (techName.isEmpty) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Belum ada akun teknisi terdaftar. Silakan masuk dengan akun karyawan.',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
                             Navigator.push(
                               context,
                               MaterialPageRoute(
                                 builder: (_) => TechnicianDashboardScreen(
-                                  technicianName: _selectedTechnicianTeam,
+                                  technicianName: techName,
                                 ),
                               ),
                             );
                           },
                         ),
 
-                        // Pemilih Tim Teknisi di dalam grup yang sama
+                        // Pemilih Teknisi di dalam grup yang sama
                         Container(
                           padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
                           decoration: const BoxDecoration(
@@ -238,13 +262,13 @@ class _HomeRoleSelectorScreenState extends State<HomeRoleSelectorScreen> {
                           child: Row(
                             children: [
                               const Icon(
-                                Icons.groups_outlined,
+                                Icons.engineering_outlined,
                                 size: 17,
                                 color: AppConstants.textSecondary,
                               ),
                               const SizedBox(width: 10),
                               const Text(
-                                'Tim Aktif:',
+                                'Teknisi Aktif:',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w500,
@@ -265,38 +289,69 @@ class _HomeRoleSelectorScreenState extends State<HomeRoleSelectorScreen> {
                                       color: AppConstants.hairlineBorder,
                                     ),
                                   ),
-                                  child: DropdownButtonHideUnderline(
-                                    child: DropdownButton<String>(
-                                      value: _selectedTechnicianTeam,
-                                      isDense: true,
-                                      isExpanded: true,
-                                      icon: const Icon(
-                                        Icons.unfold_more_rounded,
-                                        size: 16,
-                                        color: AppConstants.textSecondary,
-                                      ),
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppConstants.textPrimary,
-                                      ),
-                                      items: _technicianTeams.map((team) {
-                                        return DropdownMenuItem(
-                                          value: team,
-                                          child: Text(
-                                            team,
-                                            overflow: TextOverflow.ellipsis,
+                                  child: _isLoadingTechnicians
+                                      ? const Padding(
+                                          padding: EdgeInsets.symmetric(
+                                            vertical: 4,
                                           ),
-                                        );
-                                      }).toList(),
-                                      onChanged: (val) {
-                                        if (val != null) {
-                                          setState(() =>
-                                              _selectedTechnicianTeam = val);
-                                        }
-                                      },
-                                    ),
-                                  ),
+                                          child: Text(
+                                            'Memuat daftar teknisi...',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: AppConstants.textSecondary,
+                                            ),
+                                          ),
+                                        )
+                                      : _technicians.isEmpty
+                                          ? const Padding(
+                                              padding: EdgeInsets.symmetric(
+                                                vertical: 4,
+                                              ),
+                                              child: Text(
+                                                'Belum ada teknisi terdaftar',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color:
+                                                      AppConstants.textSecondary,
+                                                ),
+                                              ),
+                                            )
+                                          : DropdownButtonHideUnderline(
+                                              child: DropdownButton<String>(
+                                                value: _selectedTechnician,
+                                                isDense: true,
+                                                isExpanded: true,
+                                                icon: const Icon(
+                                                  Icons.unfold_more_rounded,
+                                                  size: 16,
+                                                  color: AppConstants
+                                                      .textSecondary,
+                                                ),
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color:
+                                                      AppConstants.textPrimary,
+                                                ),
+                                                items: _technicians.map((tech) {
+                                                  return DropdownMenuItem(
+                                                    value: tech,
+                                                    child: Text(
+                                                      tech,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                  );
+                                                }).toList(),
+                                                onChanged: (val) {
+                                                  if (val != null) {
+                                                    setState(() =>
+                                                        _selectedTechnician =
+                                                            val);
+                                                  }
+                                                },
+                                              ),
+                                            ),
                                 ),
                               ),
                             ],

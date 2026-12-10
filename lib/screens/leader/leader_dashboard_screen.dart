@@ -579,7 +579,7 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
             ],
           ),
 
-          // Info Tim Teknisi & Metrik OPM (jika ada)
+          // Info Teknisi & Metrik OPM (jika ada)
           if ((customer.assignedTechnician != null &&
                   customer.assignedTechnician!.trim().isNotEmpty) ||
               customer.opticalAttenuationDbm != null) ...[
@@ -592,7 +592,7 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      customer.assignedTechnician ?? 'Belum ada tim',
+                      customer.assignedTechnician ?? 'Belum ada teknisi',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -671,7 +671,7 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
                           ),
                           label: Text(
                             customer.status == CustomerStatus.dijadwalkan
-                                ? 'Ubah Jadwal & Tim'
+                                ? 'Ubah Jadwal & Teknisi'
                                 : 'Jadwalkan Teknisi',
                           ),
                         ),
