@@ -1,4 +1,5 @@
 import 'services/app_branding_service.dart';
+import 'services/notification_center_service.dart';
 import 'services/settings_service.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'services/fcm_service.dart';
@@ -14,6 +15,7 @@ Future<void> main() async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await SettingsService().getApiBaseUrl();
   await AppBrandingService().init();
+  await NotificationCenterService().init();
 
   await FcmService.initialize();
 

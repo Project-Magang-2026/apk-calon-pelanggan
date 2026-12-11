@@ -244,8 +244,14 @@ if (result.success && result.user != null) {
     debugPrint('[AuthService] Technician identity for FCM: "$technicianIdentity"');
   }
 
-  // Subscribe ke FCM topic
-  await FcmService.subscribeToRole(user.role.name, technicianIdentity);
+  // Subscribe ke FCM topic (gunakan fullName & username, abaikan teamName lama)
+  await FcmService.subscribeToRole(
+    user.role.name,
+    technicianIdentity,
+    extraTechnicianAliases: role == UserRole.technician
+        ? [fullName, usernameFromServer]
+        : const [],
+  );
 
   // Tunggu sebentar agar FCM topic subscription benar-benar aktif di server.
   // FCM butuh waktu beberapa detik untuk mempropagasi subscription.
@@ -297,7 +303,13 @@ if (result.success && result.user != null) {
                 ? fullName
                 : (rawTeam.isNotEmpty ? rawTeam : cleanUsername))
             : null;
-        await FcmService.subscribeToRole(user.role.name, technicianIdentity);
+        await FcmService.subscribeToRole(
+          user.role.name,
+          technicianIdentity,
+          extraTechnicianAliases: role == UserRole.technician
+              ? [fullName, cleanUsername]
+              : const [],
+        );
         notifyListeners();
         return user;
       }
@@ -772,11 +784,13 @@ for (final collectionName in const [
   }
 
   Future<void> logout() async {
-    await FcmService.unsubscribeAll();
-    CustomerRepository().clearSessionData();
     _currentUser = null;
     _lastError = null;
+    CustomerRepository().clearSessionData();
     notifyListeners();
-    await ApiService.logout();
+    await Future.wait([
+      FcmService.unsubscribeAll(),
+      ApiService.logout(),
+    ]);
   }
 }

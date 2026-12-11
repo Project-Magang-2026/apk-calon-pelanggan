@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/customer_model.dart';
+import '../../models/user_model.dart';
 import '../../services/app_branding_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
 import '../auth/change_password_dialog.dart';
 import '../auth/login_screen.dart';
+import '../notification_center_screen.dart';
 import 'assign_technician_dialog.dart';
 import 'verify_installation_dialog.dart';
 
@@ -113,9 +115,10 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
               foregroundColor: Colors.white,
               minimumSize: const Size(88, 40),
             ),
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
-              _authService.logout();
+              await _authService.logout();
+              if (!mounted) return;
               Navigator.pushAndRemoveUntil(
                 context,
                 MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -162,19 +165,21 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
         return Scaffold(
           backgroundColor: AppConstants.canvasBackground,
           appBar: AppBar(
-            titleSpacing: 16,
+            titleSpacing: 12,
             title: Row(
               children: [
-                const AppBrandLogo(height: 30),
-                const SizedBox(width: 12),
+                const AppBrandLogo(height: 26),
+                const SizedBox(width: 8),
                 const Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'Leader Lapangan',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 14.5,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.2,
                           color: AppConstants.textPrimary,
@@ -182,6 +187,8 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
                       ),
                       Text(
                         'Penjadwalan & Quality Control',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w500,
@@ -194,8 +201,15 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
               ],
             ),
             actions: [
+              NotificationBellButton(
+                role: UserRole.leader,
+                onRefreshRequested: () => _repository.fetchCustomers(),
+              ),
               IconButton(
                 tooltip: 'Ganti Kata Sandi',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
                 icon: const Icon(
                   Icons.lock_reset_rounded,
                   size: 20,
@@ -205,6 +219,9 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
               ),
               IconButton(
                 tooltip: 'Muat Ulang',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
                 icon: const Icon(
                   Icons.refresh_rounded,
                   size: 20,
@@ -213,9 +230,12 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
                 onPressed: () => _repository.fetchCustomers(),
               ),
               Padding(
-                padding: const EdgeInsets.only(right: 8),
+                padding: const EdgeInsets.only(right: 6),
                 child: IconButton(
                   tooltip: 'Keluar',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
                   icon: const Icon(
                     Icons.logout_rounded,
                     size: 20,

@@ -1,20 +1,117 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../firebase_options.dart';
+import 'notification_center_service.dart';
+
+String _inferRoleFromMessage(RemoteMessage message, {String? fallbackRole}) {
+  final rawRole = (message.data['role'] ?? message.data['targetRole'] ?? '')
+      .toString()
+      .trim()
+      .toLowerCase();
+  if (rawRole == 'admin' || rawRole == 'leader' || rawRole == 'technician') {
+    return rawRole;
+  }
+  final from = (message.from ?? '').toLowerCase();
+  if (from.contains('role-admin')) return 'admin';
+  if (from.contains('role-leader')) return 'leader';
+  if (from.contains('role-technician') || from.contains('tech-')) {
+    return 'technician';
+  }
+  if ((message.data['assignedTechnician'] ??
+          message.data['technicianName'] ??
+          '')
+      .toString()
+      .trim()
+      .isNotEmpty) {
+    return 'technician';
+  }
+  return (fallbackRole ?? 'admin').trim().toLowerCase();
+}
+
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  try {
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final savedRole = prefs.getString('fcm_active_role');
+    final title = (message.notification?.title ?? message.data['title'] ?? '')
+        .toString()
+        .trim();
+    final body = (message.notification?.body ?? message.data['body'] ?? '')
+        .toString()
+        .trim();
+    final role = _inferRoleFromMessage(message, fallbackRole: savedRole);
+    final assigned = (message.data['assignedTechnician'] ??
+            message.data['technicianName'] ??
+            message.data['technicians'] ??
+            '')
+        .toString()
+        .trim();
+
+    await NotificationCenterService.recordPushNotification(
+      title: title,
+      body: body,
+      role: role,
+      targetTechnician: assigned.isNotEmpty ? assigned : null,
+      customerId: message.data['customerId']?.toString(),
+      messageId: message.messageId,
+      category: (message.data['type'] ?? message.data['category'] ?? 'push')
+          .toString(),
+    );
+  } catch (_) {}
+  debugPrint(
+    '[FcmService] Background message received: ${message.messageId} data=${message.data}',
+  );
+}
 
 class FcmService {
   static final FirebaseMessaging _messaging = FirebaseMessaging.instance;
   static final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
 
+  static const String _channelId = 'mimedia_ops_channel';
+  static const String _channelName = 'Operasional Mi-Media';
+  static const String _channelDescription = 'Notifikasi tugas dan pendaftaran';
   static const String _subscribedTopicsPrefKey = 'fcm_subscribed_topics';
 
   static String? _activeRole;
-  static String? _activeTechnicianName;
+  static List<String> _activeTechnicianIdentities = const [];
+  static int _subscriptionSeq = 0;
+
+  static const AndroidNotificationChannel _androidChannel =
+      AndroidNotificationChannel(
+    _channelId,
+    _channelName,
+    description: _channelDescription,
+    importance: Importance.max,
+    playSound: true,
+    enableVibration: true,
+  );
 
   static Future<void> initialize() async {
-    await _messaging.requestPermission(alert: true, badge: true, sound: true);
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
+    final settings = await _messaging.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+    debugPrint(
+      '[FcmService] Permission status: ${settings.authorizationStatus}',
+    );
+
+    await _messaging.setForegroundNotificationPresentationOptions(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
 
     const AndroidInitializationSettings androidSettings =
         AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -30,7 +127,18 @@ class FcmService {
       },
     );
 
+    final androidPlugin = _localNotifications
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+    if (androidPlugin != null) {
+      await androidPlugin.createNotificationChannel(_androidChannel);
+      await androidPlugin.requestNotificationsPermission();
+    }
+
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      debugPrint(
+        '[FcmService] Foreground message: title=${message.notification?.title} data=${message.data}',
+      );
       _showLocalNotification(message);
     });
 
@@ -44,143 +152,207 @@ class FcmService {
     }
   }
 
-/// Filter foreground untuk multi-teknisi: jika payload memuat `assignedTechnician`
-/// (misalnya "Budi Santoso, Andi Pratama"), hanya tampilkan notifikasi di HP
-/// teknisi yang termasuk dalam daftar tersebut.
-/// 
-/// Diperbaiki: Lebih toleran terhadap variasi format nama dan selalu tampilkan
-/// notifikasi untuk role admin/leader tanpa filter.
-static bool _shouldDisplayForActiveUser(RemoteMessage message) {
-  // Untuk admin dan leader, selalu tampilkan notifikasi
-  if (_activeRole != 'technician') {
-    debugPrint('[FCM] Allowing notification for role: $_activeRole');
-    return true;
-  }
-
-  // Jika teknisi belum login atau nama belum ter-set, tampilkan semua
-  if (_activeTechnicianName == null || _activeTechnicianName!.trim().isEmpty) {
-    debugPrint('[FCM] Allowing notification: technician name not set');
-    return true;
-  }
-
-  final rawAssigned = (message.data['assignedTechnician'] ??
-          message.data['technicianName'] ??
-          message.data['technicians'] ??
-          '')
-      .toString()
-      .trim();
-
-  // Jika payload tidak memuat assignedTechnician, tampilkan (broadcast)
-  if (rawAssigned.isEmpty) {
-    debugPrint('[FCM] Allowing notification: no assignedTechnician in payload');
-    return true;
-  }
-
-  final myName = _activeTechnicianName!.trim().toLowerCase();
-  final mySlug = _slugifyTechnicianName(_activeTechnicianName!.trim());
-
-  debugPrint('[FCM] Checking notification for tech: "$myName" (slug: $mySlug)');
-  debugPrint('[FCM] Payload assignedTechnician: "$rawAssigned"');
-
-  final assignedList = rawAssigned
-      .split(',')
-      .map((e) => e.trim().toLowerCase())
-      .where((e) => e.isNotEmpty)
-      .toList();
-
-  for (final item in assignedList) {
-    final itemSlug = _slugifyTechnicianName(item);
-    
-    // Exact match
-    if (item == myName) {
-      debugPrint('[FCM] Match: exact name match "$item"');
+  /// Filter foreground untuk multi-teknisi: jika payload memuat `assignedTechnician`
+  /// (misalnya "Budi Santoso, Andi Pratama"), hanya tampilkan notifikasi di HP
+  /// teknisi yang termasuk dalam daftar tersebut.
+  static bool _shouldDisplayForActiveUser(RemoteMessage message) {
+    if (_activeRole != 'technician' || _activeTechnicianIdentities.isEmpty) {
       return true;
     }
-    
-    // Contains match (untuk kasus nama parsial)
-    if (item.contains(myName) || myName.contains(item)) {
-      debugPrint('[FCM] Match: contains match "$item" <-> "$myName"');
-      return true;
-    }
-    
-    // Slug match (untuk kasus variasi spasi/tanda baca)
-    if (itemSlug == mySlug) {
-      debugPrint('[FCM] Match: slug match "$itemSlug"');
-      return true;
-    }
-    
-    // Partial slug match (untuk kasus nama panjang dipotong)
-    if (itemSlug.isNotEmpty && mySlug.isNotEmpty) {
-      if (itemSlug.contains(mySlug) || mySlug.contains(itemSlug)) {
-        debugPrint('[FCM] Match: partial slug match "$itemSlug" <-> "$mySlug"');
-        return true;
+
+    final rawAssigned = (message.data['assignedTechnician'] ??
+            message.data['technicianName'] ??
+            message.data['technicians'] ??
+            '')
+        .toString()
+        .trim();
+    if (rawAssigned.isEmpty) return true;
+
+    final assignedList = rawAssigned
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .where((e) => e.isNotEmpty)
+        .toList();
+
+    for (final identity in _activeTechnicianIdentities) {
+      final myName = identity.trim().toLowerCase();
+      if (myName.isEmpty) continue;
+      final mySlug = _slugifyTechnicianName(myName);
+
+      for (final item in assignedList) {
+        if (item == myName ||
+            item.contains(myName) ||
+            myName.contains(item) ||
+            (mySlug.isNotEmpty && _slugifyTechnicianName(item) == mySlug)) {
+          return true;
+        }
       }
     }
+    return false;
   }
-
-  debugPrint('[FCM] BLOCKED: No match found for "$myName" in $assignedList');
-  return false;
-}
 
   static Future<void> _showLocalNotification(RemoteMessage message) async {
     if (!_shouldDisplayForActiveUser(message)) return;
 
     final RemoteNotification? notification = message.notification;
-    if (notification != null) {
-      await _localNotifications.show(
-        notification.hashCode,
-        notification.title,
-        notification.body,
-        const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'mimedia_ops_channel',
-            'Operasional Mi-Media',
-            channelDescription: 'Notifikasi tugas dan pendaftaran',
-            importance: Importance.max,
-            priority: Priority.high,
-          ),
-          iOS: DarwinNotificationDetails(),
+    final title = (notification?.title ?? message.data['title'] ?? '')
+        .toString()
+        .trim();
+    final body = (notification?.body ?? message.data['body'] ?? '')
+        .toString()
+        .trim();
+
+    if (title.isEmpty && body.isEmpty) return;
+
+    final resolvedRole = _inferRoleFromMessage(
+      message,
+      fallbackRole: _activeRole,
+    );
+    final assigned = (message.data['assignedTechnician'] ??
+            message.data['technicianName'] ??
+            message.data['technicians'] ??
+            '')
+        .toString()
+        .trim();
+
+    await NotificationCenterService.recordPushNotification(
+      title: title,
+      body: body,
+      role: resolvedRole,
+      targetTechnician: assigned.isNotEmpty
+          ? assigned
+          : (_activeTechnicianIdentities.isNotEmpty
+              ? _activeTechnicianIdentities.first
+              : null),
+      customerId: message.data['customerId']?.toString(),
+      messageId: message.messageId,
+      category: (message.data['type'] ?? message.data['category'] ?? 'push')
+          .toString(),
+    );
+
+    await _localNotifications.show(
+      notification?.hashCode ?? message.hashCode,
+      title.isNotEmpty ? title : 'Mi-Media Ops',
+      body,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelId,
+          _channelName,
+          channelDescription: _channelDescription,
+          importance: Importance.max,
+          priority: Priority.high,
+          playSound: true,
+          enableVibration: true,
         ),
-        payload: message.data['customerId']?.toString(),
-      );
-    }
+        iOS: DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
+        ),
+      ),
+      payload: message.data['customerId']?.toString(),
+    );
   }
 
   static void _handleNotificationTap(RemoteMessage message) {
+    final title = (message.notification?.title ?? message.data['title'] ?? '')
+        .toString()
+        .trim();
+    final body = (message.notification?.body ?? message.data['body'] ?? '')
+        .toString()
+        .trim();
+    if (title.isNotEmpty || body.isNotEmpty) {
+      final assigned = (message.data['assignedTechnician'] ??
+              message.data['technicianName'] ??
+              message.data['technicians'] ??
+              '')
+          .toString()
+          .trim();
+      NotificationCenterService.recordPushNotification(
+        title: title,
+        body: body,
+        role: _inferRoleFromMessage(message, fallbackRole: _activeRole),
+        targetTechnician: assigned.isNotEmpty ? assigned : null,
+        customerId: message.data['customerId']?.toString(),
+        messageId: message.messageId,
+        category: (message.data['type'] ?? message.data['category'] ?? 'push')
+            .toString(),
+      );
+    }
     debugPrint(
       '[FcmService] Notifikasi di-tap dengan customerId: ${message.data['customerId']}',
     );
   }
 
   /// Subscribe ke topic role + topic personal teknisi (mendukung penugasan
-  /// multi-teknisi sesuai akun terdaftar maupun nama yang ditambahkan manual).
+  /// multi-teknisi sesuai akun terdaftar: fullName, username, teamName).
   static Future<void> subscribeToRole(
     String role,
-    String? technicianName,
-  ) async {
-    await unsubscribeAll();
+    String? technicianName, {
+    List<String> extraTechnicianAliases = const [],
+  }) async {
+    final seq = ++_subscriptionSeq;
+    final cleanRole = role.trim().toLowerCase();
 
-    _activeRole = role.trim().toLowerCase();
-    _activeTechnicianName = technicianName?.trim();
-
-    final topicsToSubscribe = <String>{'role-${_activeRole!}'};
-
-    if (_activeRole == 'technician' &&
-        _activeTechnicianName != null &&
-        _activeTechnicianName!.isNotEmpty) {
-      topicsToSubscribe.addAll(
-        topicsForAssignedTechnicians(_activeTechnicianName!),
-      );
-    }
-
-    for (final topic in topicsToSubscribe) {
-      try {
-        await _messaging.subscribeToTopic(topic);
-        debugPrint('[FcmService] Subscribed to topic: $topic');
-      } catch (e) {
-        debugPrint('[FcmService] Gagal subscribe topic $topic: $e');
+    final identities = <String>[];
+    final seenIdentities = <String>{};
+    void addIdentity(String? raw) {
+      final clean = (raw ?? '').trim();
+      if (clean.isNotEmpty && seenIdentities.add(clean.toLowerCase())) {
+        identities.add(clean);
       }
     }
+
+    addIdentity(technicianName);
+    for (final alias in extraTechnicianAliases) {
+      addIdentity(alias);
+    }
+
+    final topicsToSubscribe = <String>{'role-$cleanRole'};
+    if (cleanRole == 'technician') {
+      for (final identity in identities) {
+        topicsToSubscribe.addAll(topicsForAssignedTechnicians(identity));
+      }
+    }
+
+    // Unsubscribe topic lama yang tidak lagi dibutuhkan
+    final oldTopics = <String>{
+      'role-admin',
+      'role-leader',
+      'role-technician',
+    };
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_subscribedTopicsPrefKey) ?? [];
+      oldTopics.addAll(saved);
+    } catch (_) {}
+
+    final topicsToRemove = oldTopics.difference(topicsToSubscribe);
+    await Future.wait(
+      topicsToRemove.map((topic) async {
+        try {
+          await _messaging.unsubscribeFromTopic(topic);
+        } catch (_) {}
+      }),
+    );
+
+    if (seq != _subscriptionSeq) return;
+
+    _activeRole = cleanRole;
+    _activeTechnicianIdentities = identities;
+
+    await Future.wait(
+      topicsToSubscribe.map((topic) async {
+        try {
+          await _messaging.subscribeToTopic(topic);
+          debugPrint('[FcmService] Subscribed to topic: $topic');
+        } catch (e) {
+          debugPrint('[FcmService] Gagal subscribe topic $topic: $e');
+        }
+      }),
+    );
+
+    if (seq != _subscriptionSeq) return;
 
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -188,11 +360,16 @@ static bool _shouldDisplayForActiveUser(RemoteMessage message) {
         _subscribedTopicsPrefKey,
         topicsToSubscribe.toList(),
       );
+      await prefs.setString('fcm_active_role', cleanRole);
     } catch (_) {}
   }
 
   /// Unsubscribe semua topic statis maupun topic dinamis teknisi (`tech-*`) saat logout.
   static Future<void> unsubscribeAll() async {
+    final seq = ++_subscriptionSeq;
+    _activeRole = null;
+    _activeTechnicianIdentities = const [];
+
     final topics = <String>{
       'role-admin',
       'role-leader',
@@ -203,17 +380,21 @@ static bool _shouldDisplayForActiveUser(RemoteMessage message) {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getStringList(_subscribedTopicsPrefKey) ?? [];
       topics.addAll(saved);
-      await prefs.remove(_subscribedTopicsPrefKey);
+      if (seq == _subscriptionSeq) {
+        await prefs.remove(_subscribedTopicsPrefKey);
+        await prefs.remove('fcm_active_role');
+      }
     } catch (_) {}
 
-    for (final topic in topics) {
-      try {
-        await _messaging.unsubscribeFromTopic(topic);
-      } catch (_) {}
-    }
+    if (seq != _subscriptionSeq) return;
 
-    _activeRole = null;
-    _activeTechnicianName = null;
+    await Future.wait(
+      topics.map((topic) async {
+        try {
+          await _messaging.unsubscribeFromTopic(topic);
+        } catch (_) {}
+      }),
+    );
   }
 
   /// Mengubah string penugasan teknisi (termasuk multi-teknisi dipisah koma,

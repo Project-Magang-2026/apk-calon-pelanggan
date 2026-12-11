@@ -19,16 +19,9 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
   bool _isLoadingTechnicians = true;
   String? _loadTechError;
 
-  final List<String> _timeSlots = const [
-    '08:00 - 10:00',
-    '10:00 - 12:00',
-    '13:00 - 15:00',
-    '15:00 - 17:00',
-  ];
-
   final Set<String> _selectedTechnicians = {};
   late DateTime _selectedDate;
-  late String _selectedSlot;
+  late TextEditingController _timeController;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   late TextEditingController _notesController;
@@ -47,10 +40,9 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
       }
     }
     _selectedDate = widget.customer.scheduledDate ?? DateTime.now();
-    _selectedSlot = (widget.customer.scheduledTimeSlot != null &&
-            _timeSlots.contains(widget.customer.scheduledTimeSlot))
-        ? widget.customer.scheduledTimeSlot!
-        : _timeSlots.first;
+    _timeController = TextEditingController(
+      text: (widget.customer.scheduledTimeSlot ?? '').trim(),
+    );
     _notesController = TextEditingController(
       text: widget.customer.adminNotes ?? '',
     );
@@ -120,6 +112,7 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
 
   @override
   void dispose() {
+    _timeController.dispose();
     _searchController.dispose();
     _notesController.dispose();
     super.dispose();
@@ -157,6 +150,47 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
     }
   }
 
+  TimeOfDay _parseInitialTime() {
+    final match = RegExp(r'(\d{1,2})[:.](\d{2})').firstMatch(_timeController.text);
+    if (match != null) {
+      final h = int.tryParse(match.group(1)!);
+      final m = int.tryParse(match.group(2)!);
+      if (h != null && m != null && h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+        return TimeOfDay(hour: h, minute: m);
+      }
+    }
+    return TimeOfDay.now();
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _parseInitialTime(),
+      builder: (context, child) {
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+          child: Theme(
+            data: Theme.of(context).copyWith(
+              colorScheme: const ColorScheme.light(
+                primary: AppConstants.brandNavy,
+                onPrimary: Colors.white,
+                onSurface: AppConstants.textPrimary,
+              ),
+            ),
+            child: child!,
+          ),
+        );
+      },
+    );
+    if (picked != null) {
+      final hh = picked.hour.toString().padLeft(2, '0');
+      final mm = picked.minute.toString().padLeft(2, '0');
+      setState(() {
+        _timeController.text = '$hh:$mm WIB';
+      });
+    }
+  }
+
   Future<void> _submitSchedule() async {
     if (_selectedTechnicians.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -170,6 +204,17 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
       return;
     }
 
+    final customTime = _timeController.text.trim();
+    if (customTime.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppConstants.brandRed,
+          content: Text('Isi atau pilih jam pemasangan terlebih dahulu.'),
+        ),
+      );
+      return;
+    }
+
     final combinedTechnicians = _selectedTechnicians.join(', ');
     setState(() => _isSaving = true);
 
@@ -177,7 +222,7 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
       customerId: widget.customer.id,
       technicianName: combinedTechnicians,
       scheduledDate: _selectedDate,
-      timeSlot: _selectedSlot,
+      timeSlot: customTime,
       adminNotes: _notesController.text.trim(),
     );
 
@@ -708,54 +753,57 @@ class _AssignTechnicianDialogState extends State<AssignTechnicianDialog> {
             ),
             const SizedBox(height: 14),
 
-            // 3. Slot Waktu
+            // 3. Jam Pemasangan (Custom)
             const Text(
-              'Sesi Waktu Kunjungan',
+              'Jam Pemasangan (Custom)',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: AppConstants.textPrimary,
               ),
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _timeSlots.map((slot) {
-                final bool selected = _selectedSlot == slot;
-                return GestureDetector(
-                  onTap: _isSaving
-                      ? null
-                      : () => setState(() => _selectedSlot = slot),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _timeController,
+                    enabled: !_isSaving,
+                    textInputAction: TextInputAction.next,
+                    style: AppStyle.tabularNumber.copyWith(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppConstants.textPrimary,
                     ),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? AppConstants.brandNavy
-                          : AppConstants.surfaceSecondary,
-                      borderRadius:
-                          BorderRadius.circular(AppStyle.radiusControl),
-                      border: Border.all(
-                        color: selected
-                            ? AppConstants.brandNavy
-                            : AppConstants.hairlineBorder,
+                    decoration: const InputDecoration(
+                      hintText: 'Contoh: 09:30 WIB atau 10:00 - 11:30',
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 12,
                       ),
-                    ),
-                    child: Text(
-                      slot,
-                      style: AppStyle.tabularNumber.copyWith(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color:
-                            selected ? Colors.white : AppConstants.textPrimary,
+                      prefixIcon: Icon(
+                        Icons.schedule_rounded,
+                        size: 18,
+                        color: AppConstants.brandNavy,
                       ),
                     ),
                   ),
-                );
-              }).toList(),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  height: 44,
+                  child: OutlinedButton.icon(
+                    onPressed: _isSaving ? null : _pickTime,
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      minimumSize: const Size(0, 44),
+                    ),
+                    icon: const Icon(Icons.access_time_rounded, size: 17),
+                    label: const Text('Pilih Jam'),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 14),
 

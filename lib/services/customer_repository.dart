@@ -2,9 +2,11 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/customer_model.dart';
 import '../models/package_model.dart';
+import '../models/user_model.dart';
 import '../utils/constants.dart';
 import 'api_service.dart';
 import 'auth_service.dart';
+import 'notification_center_service.dart';
 import 'settings_service.dart';
 
 class CustomerRepository extends ChangeNotifier {
@@ -204,6 +206,22 @@ class CustomerRepository extends ChangeNotifier {
         ..addAll(remoteCustomers);
       _lastError = null;
       debugPrint('[CustomerRepository] Loaded ${_customers.length} customers');
+      final currentRole = AuthService().currentUser?.role;
+      if (currentRole == UserRole.admin || currentRole == UserRole.leader) {
+        await NotificationCenterService().syncFromCustomers(
+          role: currentRole!,
+          customers: _customers,
+        );
+      } else {
+        await NotificationCenterService().syncFromCustomers(
+          role: UserRole.admin,
+          customers: _customers,
+        );
+        await NotificationCenterService().syncFromCustomers(
+          role: UserRole.leader,
+          customers: _customers,
+        );
+      }
     } catch (e) {
       _lastError = e.toString().replaceFirst('Exception: ', '');
       debugPrint('[CustomerRepository] Gagal fetch dari API: $e');
@@ -227,7 +245,6 @@ class CustomerRepository extends ChangeNotifier {
     final currentUser = AuthService().currentUser;
     if (currentUser != null && currentUser.isTechnician) {
       add(currentUser.fullName);
-      add(currentUser.teamName);
       add(currentUser.username);
     }
     return identities;
@@ -287,6 +304,11 @@ class CustomerRepository extends ChangeNotifier {
       _lastError = null;
       debugPrint(
         '[CustomerRepository] Loaded ${jobs.length} jobs for $technicianName (identities: $identities)',
+      );
+      await NotificationCenterService().syncFromCustomers(
+        role: UserRole.technician,
+        customers: _customers,
+        technicianName: technicianName,
       );
     } catch (e) {
       _lastError = e.toString().replaceFirst('Exception: ', '');

@@ -96,14 +96,22 @@ class ApiService {
 
   /// Logout dari backend & hapus token lokal
   static Future<void> logout() async {
+    final oldToken = await getAuthToken();
+    await setAuthToken(null);
+    if (oldToken == null || oldToken.isEmpty) return;
     try {
       final baseUrl = await _getBaseUrl();
-      final headers = await _authHeaders();
       await http
-          .post(Uri.parse('$baseUrl/api/auth/logout'), headers: headers)
+          .post(
+            Uri.parse('$baseUrl/api/auth/logout'),
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $oldToken',
+            },
+          )
           .timeout(const Duration(seconds: 10));
     } catch (_) {}
-    await setAuthToken(null);
   }
 
   static Future<HeaderMap> _authHeaders() => buildAuthHeaders();

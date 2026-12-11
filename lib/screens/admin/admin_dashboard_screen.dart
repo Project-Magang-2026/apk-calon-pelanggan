@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/customer_model.dart';
+import '../../models/user_model.dart';
 import '../../services/app_branding_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
 import '../auth/change_password_dialog.dart';
 import '../auth/login_screen.dart';
+import '../notification_center_screen.dart';
 import '../settings_screen.dart';
 import 'package_management_screen.dart';
 import 'poster_management_screen.dart';
@@ -1235,9 +1237,10 @@ final ok = await _repository
               foregroundColor: Colors.white,
               minimumSize: const Size(88, 40),
             ),
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
-              _authService.logout();
+              await _authService.logout();
+              if (!mounted) return;
               Navigator.pushAndRemoveUntil(
                 context,
                 MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -1298,6 +1301,10 @@ final ok = await _repository
               ],
             ),
             actions: [
+              NotificationBellButton(
+                role: UserRole.admin,
+                onRefreshRequested: () => _repository.fetchCustomers(),
+              ),
               PopupMenuButton<String>(
                 tooltip: 'Kelola Konten Website',
                 icon: const Icon(
