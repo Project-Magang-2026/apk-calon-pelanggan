@@ -194,42 +194,67 @@ class AuthService extends ChangeNotifier {
     final cleanPassword = password.trim();
 
     // 1. Coba login ke backend Go Fiber terlebih dahulu
-    final result = await ApiService.login(
-      username: username,
-      password: password,
-    );
-    if (result.success && result.user != null) {
-      final data = result.user!;
-      final role = _parseRole((data['role'] ?? '').toString());
-      if (expectedRole != null && role != expectedRole) {
-        await ApiService.setAuthToken(null);
-        _lastError = 'Akun tidak memiliki akses untuk peran ini.';
-        return null;
-      }
+// 1. Coba login ke backend Go Fiber terlebih dahulu
+final result = await ApiService.login(
+  username: username,
+  password: password,
+);
 
-      final team = (data['technicianTeam'] ?? data['teamName'] ?? '')
-          .toString()
-          .trim();
-      final fullName = (data['fullName'] ?? '').toString().trim();
-      final user = UserModel(
-        id: (data['id'] ?? '').toString(),
-        username: (data['username'] ?? cleanUsername).toString(),
-        password: '',
-        fullName: fullName,
-        role: role,
-        teamName: team.isNotEmpty ? team : null,
-        email: (data['email'] ?? '').toString(),
-      );
-      _currentUser = user;
-      final technicianIdentity = role == UserRole.technician
-          ? (fullName.isNotEmpty
-              ? fullName
-              : (team.isNotEmpty ? team : user.username))
-          : null;
-      await FcmService.subscribeToRole(user.role.name, technicianIdentity);
-      notifyListeners();
-      return user;
+if (result.success && result.user != null) {
+  final data = result.user!;
+  final role = _parseRole((data['role'] ?? '').toString());
+  if (expectedRole != null && role != expectedRole) {
+    await ApiService.setAuthToken(null);
+    _lastError = 'Akun tidak memiliki akses untuk peran ini.';
+    return null;
+  }
+
+  final team = (data['technicianTeam'] ?? data['teamName'] ?? '')
+      .toString()
+      .trim();
+  final fullName = (data['fullName'] ?? '').toString().trim();
+  final usernameFromServer = (data['username'] ?? cleanUsername).toString().trim();
+
+  final user = UserModel(
+    id: (data['id'] ?? '').toString(),
+    username: usernameFromServer,
+    password: '',
+    fullName: fullName,
+    role: role,
+    teamName: team.isNotEmpty ? team : null,
+    email: (data['email'] ?? '').toString(),
+  );
+
+  _currentUser = user;
+
+  // Untuk teknisi, gunakan fullName sebagai identitas utama untuk FCM topic.
+  // Ini harus konsisten dengan nama yang disimpan di field assignedTechnician
+  // saat Leader menjadwalkan teknisi (yang menggunakan ResolveTechnicianNames
+  // di backend yang mengembalikan fullName sebagai canonical name).
+  String? technicianIdentity;
+  if (role == UserRole.technician) {
+    // Prioritas: fullName > username (jika fullName kosong)
+    if (fullName.isNotEmpty) {
+      technicianIdentity = fullName;
+    } else if (usernameFromServer.isNotEmpty) {
+      technicianIdentity = usernameFromServer;
+    } else if (team.isNotEmpty) {
+      technicianIdentity = team;
     }
+    debugPrint('[AuthService] Technician identity for FCM: "$technicianIdentity"');
+  }
+
+  // Subscribe ke FCM topic
+  await FcmService.subscribeToRole(user.role.name, technicianIdentity);
+
+  // Tunggu sebentar agar FCM topic subscription benar-benar aktif di server.
+  // FCM butuh waktu beberapa detik untuk mempropagasi subscription.
+  // Tanpa delay ini, notifikasi yang dikirim segera setelah login bisa terlewat.
+  await Future.delayed(const Duration(seconds: 2));
+
+  notifyListeners();
+  return user;
+}
 
     // 2. Fallback ke Firestore app_users (untuk user lama)
     try {

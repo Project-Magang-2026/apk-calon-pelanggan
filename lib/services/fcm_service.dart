@@ -44,42 +44,83 @@ class FcmService {
     }
   }
 
-  /// Filter foreground untuk multi-teknisi: jika payload memuat `assignedTechnician`
-  /// (misalnya "Budi Santoso, Andi Pratama"), hanya tampilkan notifikasi di HP
-  /// teknisi yang termasuk dalam daftar tersebut.
-  static bool _shouldDisplayForActiveUser(RemoteMessage message) {
-    if (_activeRole != 'technician' ||
-        _activeTechnicianName == null ||
-        _activeTechnicianName!.trim().isEmpty) {
+/// Filter foreground untuk multi-teknisi: jika payload memuat `assignedTechnician`
+/// (misalnya "Budi Santoso, Andi Pratama"), hanya tampilkan notifikasi di HP
+/// teknisi yang termasuk dalam daftar tersebut.
+/// 
+/// Diperbaiki: Lebih toleran terhadap variasi format nama dan selalu tampilkan
+/// notifikasi untuk role admin/leader tanpa filter.
+static bool _shouldDisplayForActiveUser(RemoteMessage message) {
+  // Untuk admin dan leader, selalu tampilkan notifikasi
+  if (_activeRole != 'technician') {
+    debugPrint('[FCM] Allowing notification for role: $_activeRole');
+    return true;
+  }
+
+  // Jika teknisi belum login atau nama belum ter-set, tampilkan semua
+  if (_activeTechnicianName == null || _activeTechnicianName!.trim().isEmpty) {
+    debugPrint('[FCM] Allowing notification: technician name not set');
+    return true;
+  }
+
+  final rawAssigned = (message.data['assignedTechnician'] ??
+          message.data['technicianName'] ??
+          message.data['technicians'] ??
+          '')
+      .toString()
+      .trim();
+
+  // Jika payload tidak memuat assignedTechnician, tampilkan (broadcast)
+  if (rawAssigned.isEmpty) {
+    debugPrint('[FCM] Allowing notification: no assignedTechnician in payload');
+    return true;
+  }
+
+  final myName = _activeTechnicianName!.trim().toLowerCase();
+  final mySlug = _slugifyTechnicianName(_activeTechnicianName!.trim());
+
+  debugPrint('[FCM] Checking notification for tech: "$myName" (slug: $mySlug)');
+  debugPrint('[FCM] Payload assignedTechnician: "$rawAssigned"');
+
+  final assignedList = rawAssigned
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .where((e) => e.isNotEmpty)
+      .toList();
+
+  for (final item in assignedList) {
+    final itemSlug = _slugifyTechnicianName(item);
+    
+    // Exact match
+    if (item == myName) {
+      debugPrint('[FCM] Match: exact name match "$item"');
       return true;
     }
-
-    final rawAssigned = (message.data['assignedTechnician'] ??
-            message.data['technicianName'] ??
-            message.data['technicians'] ??
-            '')
-        .toString()
-        .trim();
-    if (rawAssigned.isEmpty) return true;
-
-    final myName = _activeTechnicianName!.trim().toLowerCase();
-    final mySlug = _slugifyTechnicianName(myName);
-
-    final assignedList = rawAssigned
-        .split(',')
-        .map((e) => e.trim().toLowerCase())
-        .where((e) => e.isNotEmpty);
-
-    for (final item in assignedList) {
-      if (item == myName ||
-          item.contains(myName) ||
-          myName.contains(item) ||
-          _slugifyTechnicianName(item) == mySlug) {
+    
+    // Contains match (untuk kasus nama parsial)
+    if (item.contains(myName) || myName.contains(item)) {
+      debugPrint('[FCM] Match: contains match "$item" <-> "$myName"');
+      return true;
+    }
+    
+    // Slug match (untuk kasus variasi spasi/tanda baca)
+    if (itemSlug == mySlug) {
+      debugPrint('[FCM] Match: slug match "$itemSlug"');
+      return true;
+    }
+    
+    // Partial slug match (untuk kasus nama panjang dipotong)
+    if (itemSlug.isNotEmpty && mySlug.isNotEmpty) {
+      if (itemSlug.contains(mySlug) || mySlug.contains(itemSlug)) {
+        debugPrint('[FCM] Match: partial slug match "$itemSlug" <-> "$mySlug"');
         return true;
       }
     }
-    return false;
   }
+
+  debugPrint('[FCM] BLOCKED: No match found for "$myName" in $assignedList');
+  return false;
+}
 
   static Future<void> _showLocalNotification(RemoteMessage message) async {
     if (!_shouldDisplayForActiveUser(message)) return;
