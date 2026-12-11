@@ -6,6 +6,7 @@ import '../../services/app_branding_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
 import '../../utils/constants.dart';
+import '../admin/report_verification_dialog.dart';
 import '../auth/change_password_dialog.dart';
 import '../auth/login_screen.dart';
 import '../notification_center_screen.dart';
@@ -644,6 +645,68 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
             ),
           ],
 
+          // Preview Foto Instalasi (Tap untuk lihat full & zoom)
+          if (customer.installationPhotoUrl != null &&
+              customer.installationPhotoUrl!.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            GestureDetector(
+              onTap: () => FullScreenPhotoViewer.show(
+                context,
+                photoPath: customer.installationPhotoUrl!.trim(),
+                title: customer.fullName,
+                subtitle: customer.opticalAttenuationDbm != null
+                    ? 'OPM ${customer.opticalAttenuationDbm} dBm • ${customer.odpPortUsed ?? '-'}'
+                    : customer.registrationCode,
+              ),
+              child: Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: InstallationPhotoImage(
+                      photoPath: customer.installationPhotoUrl!.trim(),
+                      height: 128,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  Positioned(
+                    right: 8,
+                    bottom: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.68),
+                        borderRadius: BorderRadius.circular(AppStyle.radiusPill),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.zoom_in_rounded,
+                            size: 14,
+                            color: Colors.white,
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            'Lihat Full & Zoom',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           const SizedBox(height: 12),
           const Divider(height: 1),
           const SizedBox(height: 10),
@@ -671,6 +734,42 @@ class _LeaderDashboardScreenState extends State<LeaderDashboardScreen> {
                   ),
                 ),
               ),
+              if (customer.installationPhotoUrl != null &&
+                  customer.installationPhotoUrl!.trim().isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: 'Lihat Foto Instalasi Full & Zoom',
+                  child: Material(
+                    color: AppConstants.surfaceSecondary,
+                    shape: RoundedRectangleBorder(
+                      borderRadius:
+                          BorderRadius.circular(AppStyle.radiusControl),
+                      side: const BorderSide(color: AppConstants.hairlineBorder),
+                    ),
+                    child: InkWell(
+                      borderRadius:
+                          BorderRadius.circular(AppStyle.radiusControl),
+                      onTap: () => FullScreenPhotoViewer.show(
+                        context,
+                        photoPath: customer.installationPhotoUrl!.trim(),
+                        title: customer.fullName,
+                        subtitle: customer.opticalAttenuationDbm != null
+                            ? 'OPM ${customer.opticalAttenuationDbm} dBm • ${customer.odpPortUsed ?? '-'}'
+                            : customer.registrationCode,
+                      ),
+                      child: const SizedBox(
+                        width: 42,
+                        height: 42,
+                        child: Icon(
+                          Icons.photo_library_outlined,
+                          size: 18,
+                          color: AppConstants.brandNavy,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(width: 10),
               Expanded(
                 child: canSchedule

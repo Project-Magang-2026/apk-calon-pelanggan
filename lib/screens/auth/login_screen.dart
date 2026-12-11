@@ -6,7 +6,6 @@ import '../admin/admin_dashboard_screen.dart';
 import '../leader/leader_dashboard_screen.dart';
 import '../settings_screen.dart';
 import '../technician/technician_dashboard_screen.dart';
-import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -52,8 +51,8 @@ class _LoginScreenState extends State<LoginScreen> {
       final roleLabel = user.isAdmin
           ? 'Admin Dispatcher'
           : user.isLeader
-              ? 'Leader Lapangan'
-              : 'Teknisi Lapangan';
+          ? 'Leader Lapangan'
+          : 'Teknisi Lapangan';
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -81,14 +80,13 @@ class _LoginScreenState extends State<LoginScreen> {
         final technicianIdentity = user.fullName.trim().isNotEmpty
             ? user.fullName.trim()
             : (user.teamName != null && user.teamName!.trim().isNotEmpty
-                ? user.teamName!.trim()
-                : user.username);
+                  ? user.teamName!.trim()
+                  : user.username);
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(
-            builder: (_) => TechnicianDashboardScreen(
-              technicianName: technicianIdentity,
-            ),
+            builder: (_) =>
+                TechnicianDashboardScreen(technicianName: technicianIdentity),
           ),
           (route) => false,
         );
@@ -202,8 +200,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                   AppStyle.radiusControl,
                                 ),
                                 border: Border.all(
-                                  color: AppConstants.brandRed
-                                      .withValues(alpha: 0.3),
+                                  color: AppConstants.brandRed.withValues(
+                                    alpha: 0.3,
+                                  ),
                                 ),
                               ),
                               child: Row(
@@ -255,7 +254,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                 color: AppConstants.textSecondary,
                               ),
                             ),
-                            validator: (val) => val == null || val.trim().isEmpty
+                            validator: (val) =>
+                                val == null || val.trim().isEmpty
                                 ? 'ID pengguna wajib diisi'
                                 : null,
                           ),
@@ -298,7 +298,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                     setState(() => _isObscure = !_isObscure),
                               ),
                             ),
-                            validator: (val) => val == null || val.trim().isEmpty
+                            validator: (val) =>
+                                val == null || val.trim().isEmpty
                                 ? 'Kata sandi wajib diisi'
                                 : null,
                             onFieldSubmitted: (_) => _handleLogin(),
@@ -322,36 +323,27 @@ class _LoginScreenState extends State<LoginScreen> {
                                   : const Text('Masuk'),
                             ),
                           ),
-                          const SizedBox(height: 12),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 44,
-                            child: OutlinedButton.icon(
-                              onPressed: _isLoading
-                                  ? null
-                                  : () async {
-                                      final registeredUsername =
-                                          await Navigator.push<String>(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) =>
-                                              const RegisterScreen(),
-                                        ),
-                                      );
-                                      if (registeredUsername != null &&
-                                          registeredUsername.isNotEmpty &&
-                                          mounted) {
-                                        _usernameController.text =
-                                            registeredUsername;
-                                        _passwordController.clear();
-                                      }
-                                    },
-                              icon: const Icon(
-                                Icons.person_add_alt_1_outlined,
-                                size: 18,
+                          const SizedBox(height: 14),
+                          const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.admin_panel_settings_outlined,
+                                size: 15,
+                                color: AppConstants.textTertiary,
                               ),
-                              label: const Text('Daftar Akun Baru'),
-                            ),
+                              SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  'Pendaftaran akun baru hanya dapat dilakukan oleh Admin.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppConstants.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -431,11 +423,7 @@ class _LoginScreenState extends State<LoginScreen> {
           child: SizedBox(
             width: 40,
             height: 40,
-            child: Icon(
-              icon,
-              size: 18,
-              color: AppConstants.textPrimary,
-            ),
+            child: Icon(icon, size: 18, color: AppConstants.textPrimary),
           ),
         ),
       ),

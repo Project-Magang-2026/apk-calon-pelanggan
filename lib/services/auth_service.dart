@@ -53,10 +53,12 @@ class AuthService extends ChangeNotifier {
     return 'v1_${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}';
   }
 
-  /// Registrasi akun baru.
-  /// Mengirim ke backend POST /api/auth/register agar tersimpan di collection
-  /// `users` dengan bcrypt hashing. Fallback ke Firestore `app_users` jika
-  /// backend tidak terjangkau.
+  /// Registrasi akun baru (khusus Admin).
+  /// Hanya akun dengan peran Admin yang sedang login yang diperbolehkan
+  /// mendaftarkan user baru. Mengirim ke backend POST /api/auth/register
+  /// dengan header autentikasi Admin agar tersimpan di collection `users`
+  /// dengan bcrypt hashing. Fallback ke Firestore `app_users` jika backend
+  /// tidak terjangkau.
   Future<({bool success, String? error})> registerUser({
     required String fullName,
     required String username,
@@ -65,6 +67,13 @@ class AuthService extends ChangeNotifier {
     String email = '',
     String? technicianTeam,
   }) async {
+    if (_currentUser == null || !_currentUser!.isAdmin) {
+      return (
+        success: false,
+        error: 'Akses ditolak. Pendaftaran akun user hanya boleh dilakukan oleh Admin.',
+      );
+    }
+
     final cleanName = fullName.trim();
     final cleanUsername = _normalizeUsername(username);
     final cleanPassword = password.trim();
@@ -96,18 +105,16 @@ class AuthService extends ChangeNotifier {
       if (role == UserRole.technician) {
         final resolvedTeam =
             (technicianTeam != null && technicianTeam.trim().isNotEmpty)
-                ? technicianTeam.trim()
-                : cleanName;
+            ? technicianTeam.trim()
+            : cleanName;
         body['technicianTeam'] = resolvedTeam;
       }
 
+      final headers = await ApiService.buildAuthHeaders();
       final response = await http
           .post(
             Uri.parse('$baseUrl/api/auth/register'),
-            headers: const {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
+            headers: headers,
             body: jsonEncode(body),
           )
           .timeout(const Duration(seconds: 20));
@@ -123,8 +130,9 @@ class AuthService extends ChangeNotifier {
       try {
         final decoded = jsonDecode(response.body);
         if (decoded is Map) {
-          final serverError =
-              (decoded['error'] ?? decoded['message'] ?? '').toString().trim();
+          final serverError = (decoded['error'] ?? decoded['message'] ?? '')
+              .toString()
+              .trim();
           if (serverError.isNotEmpty) {
             return (success: false, error: serverError);
           }
@@ -194,73 +202,77 @@ class AuthService extends ChangeNotifier {
     final cleanPassword = password.trim();
 
     // 1. Coba login ke backend Go Fiber terlebih dahulu
-// 1. Coba login ke backend Go Fiber terlebih dahulu
-final result = await ApiService.login(
-  username: username,
-  password: password,
-);
+    // 1. Coba login ke backend Go Fiber terlebih dahulu
+    final result = await ApiService.login(
+      username: username,
+      password: password,
+    );
 
-if (result.success && result.user != null) {
-  final data = result.user!;
-  final role = _parseRole((data['role'] ?? '').toString());
-  if (expectedRole != null && role != expectedRole) {
-    await ApiService.setAuthToken(null);
-    _lastError = 'Akun tidak memiliki akses untuk peran ini.';
-    return null;
-  }
+    if (result.success && result.user != null) {
+      final data = result.user!;
+      final role = _parseRole((data['role'] ?? '').toString());
+      if (expectedRole != null && role != expectedRole) {
+        await ApiService.setAuthToken(null);
+        _lastError = 'Akun tidak memiliki akses untuk peran ini.';
+        return null;
+      }
 
-  final team = (data['technicianTeam'] ?? data['teamName'] ?? '')
-      .toString()
-      .trim();
-  final fullName = (data['fullName'] ?? '').toString().trim();
-  final usernameFromServer = (data['username'] ?? cleanUsername).toString().trim();
+      final team = (data['technicianTeam'] ?? data['teamName'] ?? '')
+          .toString()
+          .trim();
+      final fullName = (data['fullName'] ?? '').toString().trim();
+      final usernameFromServer = (data['username'] ?? cleanUsername)
+          .toString()
+          .trim();
 
-  final user = UserModel(
-    id: (data['id'] ?? '').toString(),
-    username: usernameFromServer,
-    password: '',
-    fullName: fullName,
-    role: role,
-    teamName: team.isNotEmpty ? team : null,
-    email: (data['email'] ?? '').toString(),
-  );
+      final user = UserModel(
+        id: (data['id'] ?? '').toString(),
+        username: usernameFromServer,
+        password: '',
+        fullName: fullName,
+        role: role,
+        teamName: team.isNotEmpty ? team : null,
+        email: (data['email'] ?? '').toString(),
+      );
 
-  _currentUser = user;
+      _currentUser = user;
 
-  // Untuk teknisi, gunakan fullName sebagai identitas utama untuk FCM topic.
-  // Ini harus konsisten dengan nama yang disimpan di field assignedTechnician
-  // saat Leader menjadwalkan teknisi (yang menggunakan ResolveTechnicianNames
-  // di backend yang mengembalikan fullName sebagai canonical name).
-  String? technicianIdentity;
-  if (role == UserRole.technician) {
-    // Prioritas: fullName > username (jika fullName kosong)
-    if (fullName.isNotEmpty) {
-      technicianIdentity = fullName;
-    } else if (usernameFromServer.isNotEmpty) {
-      technicianIdentity = usernameFromServer;
-    } else if (team.isNotEmpty) {
-      technicianIdentity = team;
+      // Untuk teknisi, gunakan fullName sebagai identitas utama untuk FCM topic.
+      // Ini harus konsisten dengan nama yang disimpan di field assignedTechnician
+      // saat Leader menjadwalkan teknisi (yang menggunakan ResolveTechnicianNames
+      // di backend yang mengembalikan fullName sebagai canonical name).
+      String? technicianIdentity;
+      if (role == UserRole.technician) {
+        // Prioritas: fullName > username (jika fullName kosong)
+        if (fullName.isNotEmpty) {
+          technicianIdentity = fullName;
+        } else if (usernameFromServer.isNotEmpty) {
+          technicianIdentity = usernameFromServer;
+        } else if (team.isNotEmpty) {
+          technicianIdentity = team;
+        }
+        debugPrint(
+          '[AuthService] Technician identity for FCM: "$technicianIdentity"',
+        );
+      }
+
+      // Subscribe ke FCM topic (gunakan fullName & username, abaikan teamName lama)
+      await FcmService.subscribeToRole(
+        user.role.name,
+        technicianIdentity,
+        extraTechnicianAliases: role == UserRole.technician
+            ? [fullName, usernameFromServer]
+            : const [],
+      );
+
+      // Tunggu sebentar agar FCM topic subscription benar-benar aktif di server.
+      // FCM butuh waktu beberapa detik untuk mempropagasi subscription.
+      // Tanpa delay ini, notifikasi yang dikirim segera setelah login bisa terlewat.
+      await Future.delayed(const Duration(seconds: 2));
+
+      notifyListeners();
+      return user;
     }
-    debugPrint('[AuthService] Technician identity for FCM: "$technicianIdentity"');
-  }
-
-  // Subscribe ke FCM topic (gunakan fullName & username, abaikan teamName lama)
-  await FcmService.subscribeToRole(
-    user.role.name,
-    technicianIdentity,
-    extraTechnicianAliases: role == UserRole.technician
-        ? [fullName, usernameFromServer]
-        : const [],
-  );
-
-  // Tunggu sebentar agar FCM topic subscription benar-benar aktif di server.
-  // FCM butuh waktu beberapa detik untuk mempropagasi subscription.
-  // Tanpa delay ini, notifikasi yang dikirim segera setelah login bisa terlewat.
-  await Future.delayed(const Duration(seconds: 2));
-
-  notifyListeners();
-  return user;
-}
 
     // 2. Fallback ke Firestore app_users (untuk user lama)
     try {
@@ -300,8 +312,8 @@ if (result.success && result.user != null) {
         _currentUser = user;
         final technicianIdentity = role == UserRole.technician
             ? (fullName.isNotEmpty
-                ? fullName
-                : (rawTeam.isNotEmpty ? rawTeam : cleanUsername))
+                  ? fullName
+                  : (rawTeam.isNotEmpty ? rawTeam : cleanUsername))
             : null;
         await FcmService.subscribeToRole(
           user.role.name,
@@ -379,8 +391,9 @@ if (result.success && result.user != null) {
         try {
           final decoded = jsonDecode(response.body);
           if (decoded is Map) {
-            final serverError =
-                (decoded['error'] ?? decoded['message'] ?? '').toString().trim();
+            final serverError = (decoded['error'] ?? decoded['message'] ?? '')
+                .toString()
+                .trim();
             if (serverError.isNotEmpty) {
               return (success: false, error: serverError);
             }
@@ -432,10 +445,16 @@ if (result.success && result.user != null) {
     }
 
     final rawUsername = pickStr(['username', 'Username', 'user_name']);
-    final username =
-        rawUsername.isNotEmpty ? rawUsername : (fallbackId ?? '').trim();
-    final fullName =
-        pickStr(['fullName', 'full_name', 'FullName', 'name', 'Name']);
+    final username = rawUsername.isNotEmpty
+        ? rawUsername
+        : (fallbackId ?? '').trim();
+    final fullName = pickStr([
+      'fullName',
+      'full_name',
+      'FullName',
+      'name',
+      'Name',
+    ]);
     final rawRole = pickStr(['role', 'Role']);
     final rawTeam = pickStr([
       'technicianTeam',
@@ -525,10 +544,7 @@ if (result.success && result.user != null) {
       final baseUrl = await ApiService.getPublicBaseUrl();
       final headers = await ApiService.buildAuthHeaders();
       final response = await http
-          .get(
-            Uri.parse('$baseUrl/api/admin/users'),
-            headers: headers,
-          )
+          .get(Uri.parse('$baseUrl/api/admin/users'), headers: headers)
           .timeout(const Duration(seconds: 35));
 
       debugPrint(
@@ -580,10 +596,8 @@ if (result.success && result.user != null) {
 
     // 2. Fallback ke Firestore collection `users` (collection utama backend),
     // lalu `app_users` (legacy) jika `users` kosong atau gagal diakses.
-String? firestoreError;
-for (final collectionName in const [
-  _backendUsersCollection,
-]) {
+    String? firestoreError;
+    for (final collectionName in const [_backendUsersCollection]) {
       try {
         final snap = await FirebaseFirestore.instance
             .collection(collectionName)
@@ -670,8 +684,9 @@ for (final collectionName in const [
         try {
           final decoded = jsonDecode(response.body);
           if (decoded is Map) {
-            final serverError =
-                (decoded['error'] ?? decoded['message'] ?? '').toString().trim();
+            final serverError = (decoded['error'] ?? decoded['message'] ?? '')
+                .toString()
+                .trim();
             if (serverError.isNotEmpty) {
               return (success: false, error: serverError);
             }
@@ -689,7 +704,10 @@ for (final collectionName in const [
           .doc(cleanUsername);
       final snap = await docRef.get();
       if (!snap.exists) {
-        return (success: false, error: 'Akun "$cleanUsername" tidak ditemukan.');
+        return (
+          success: false,
+          error: 'Akun "$cleanUsername" tidak ditemukan.',
+        );
       }
       await docRef.set({
         'passwordHash': _hashPassword(cleanUsername, cleanNew),
@@ -755,8 +773,9 @@ for (final collectionName in const [
         try {
           final decoded = jsonDecode(response.body);
           if (decoded is Map) {
-            final serverError =
-                (decoded['error'] ?? decoded['message'] ?? '').toString().trim();
+            final serverError = (decoded['error'] ?? decoded['message'] ?? '')
+                .toString()
+                .trim();
             if (serverError.isNotEmpty) {
               return (success: false, error: serverError);
             }
@@ -788,9 +807,6 @@ for (final collectionName in const [
     _lastError = null;
     CustomerRepository().clearSessionData();
     notifyListeners();
-    await Future.wait([
-      FcmService.unsubscribeAll(),
-      ApiService.logout(),
-    ]);
+    await Future.wait([FcmService.unsubscribeAll(), ApiService.logout()]);
   }
 }

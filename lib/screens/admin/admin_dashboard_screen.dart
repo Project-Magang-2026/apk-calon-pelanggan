@@ -29,10 +29,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   final ScrollController _chipScrollController = ScrollController();
 
   late final PageController _pageController;
-  final List<CustomerStatus?> _statusTabs = [
-    null,
-    ...CustomerStatus.values,
-  ];
+  final List<CustomerStatus?> _statusTabs = [null, ...CustomerStatus.values];
 
   int _currentTabIndex = 0;
   String _searchQuery = '';
@@ -97,7 +94,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }).toList();
   }
 
-Future<void> _contactCustomer(CustomerModel customer) async {
+  Future<void> _contactCustomer(CustomerModel customer) async {
     String digits = customer.phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
     if (digits.startsWith('0')) {
       digits = '62${digits.substring(1)}';
@@ -121,9 +118,10 @@ Future<void> _contactCustomer(CustomerModel customer) async {
   }
 
   void _showApprovalSheet(CustomerModel customer) {
-    final activePackages =
-        _repository.packages.where((p) => p.isActive).toList();
-String selectedPkgId = customer.selectedPackageId;
+    final activePackages = _repository.packages
+        .where((p) => p.isActive)
+        .toList();
+    String selectedPkgId = customer.selectedPackageId;
     String selectedPkgName = customer.selectedPackage;
     int selectedPkgPrice = customer.packagePrice;
     for (final p in activePackages) {
@@ -161,8 +159,9 @@ String selectedPkgId = customer.selectedPackageId;
                         margin: const EdgeInsets.only(bottom: 16),
                         decoration: BoxDecoration(
                           color: AppConstants.hairlineBorderStrong,
-                          borderRadius:
-                              BorderRadius.circular(AppStyle.radiusPill),
+                          borderRadius: BorderRadius.circular(
+                            AppStyle.radiusPill,
+                          ),
                         ),
                       ),
                     ),
@@ -241,22 +240,23 @@ String selectedPkgId = customer.selectedPackageId;
                         child: ListView.separated(
                           shrinkWrap: true,
                           itemCount: activePackages.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 8),
-itemBuilder: (_, index) {
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (_, index) {
                             final pkg = activePackages[index];
-                            final isSelected = selectedPkgId == pkg.id ||
+                            final isSelected =
+                                selectedPkgId == pkg.id ||
                                 selectedPkgName == pkg.name;
                             return InkWell(
-                              borderRadius:
-                                  BorderRadius.circular(AppStyle.radiusControl),
+                              borderRadius: BorderRadius.circular(
+                                AppStyle.radiusControl,
+                              ),
                               onTap: isSaving
                                   ? null
                                   : () => setSheetState(() {
-                                        selectedPkgId = pkg.id;
-                                        selectedPkgName = pkg.name;
-                                        selectedPkgPrice = pkg.price;
-                                      }),
+                                      selectedPkgId = pkg.id;
+                                      selectedPkgName = pkg.name;
+                                      selectedPkgPrice = pkg.price;
+                                    }),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 14,
@@ -296,11 +296,12 @@ itemBuilder: (_, index) {
                                           const SizedBox(height: 2),
                                           Text(
                                             '${pkg.formattedSpeed} • ${pkg.formattedPrice}/bln',
-                                            style:
-                                                AppStyle.tabularNumber.copyWith(
-                                              fontSize: 12,
-                                              color: AppConstants.textSecondary,
-                                            ),
+                                            style: AppStyle.tabularNumber
+                                                .copyWith(
+                                                  fontSize: 12,
+                                                  color: AppConstants
+                                                      .textSecondary,
+                                                ),
                                           ),
                                         ],
                                       ),
@@ -331,8 +332,9 @@ itemBuilder: (_, index) {
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: AppConstants.brandRed,
                                 side: BorderSide(
-                                  color: AppConstants.brandRed
-                                      .withValues(alpha: 0.5),
+                                  color: AppConstants.brandRed.withValues(
+                                    alpha: 0.5,
+                                  ),
                                 ),
                               ),
                               onPressed: isSaving
@@ -360,21 +362,23 @@ itemBuilder: (_, index) {
                                   ? null
                                   : () async {
                                       setSheetState(() => isSaving = true);
-final ok = await _repository
+                                      final ok = await _repository
                                           .verifyPackageAndPayment(
-                                        customerId: customer.id,
-                                        isPackageVerified: true,
-                                        paymentStatus: customer.paymentStatus,
-                                        updatedPackageId:
-                                            selectedPkgId.isNotEmpty
+                                            customerId: customer.id,
+                                            isPackageVerified: true,
+                                            paymentStatus:
+                                                customer.paymentStatus,
+                                            updatedPackageId:
+                                                selectedPkgId.isNotEmpty
                                                 ? selectedPkgId
                                                 : null,
-                                      );
+                                          );
                                       if (!ctx.mounted) return;
                                       Navigator.pop(ctx);
                                       if (!mounted) return;
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
                                         SnackBar(
                                           backgroundColor: ok
                                               ? AppConstants.statusSuccess
@@ -421,8 +425,9 @@ final ok = await _repository
   }
 
   void _showPaymentAndPackageSheet(CustomerModel customer) {
-    final activePackages =
-        _repository.packages.where((p) => p.isActive).toList();
+    final activePackages = _repository.packages
+        .where((p) => p.isActive)
+        .toList();
 
     String selectedPkgId = customer.selectedPackageId;
     String selectedPkgName = customer.selectedPackage;
@@ -497,8 +502,9 @@ final ok = await _repository
                         margin: const EdgeInsets.only(bottom: 16),
                         decoration: BoxDecoration(
                           color: AppConstants.hairlineBorderStrong,
-                          borderRadius:
-                              BorderRadius.circular(AppStyle.radiusPill),
+                          borderRadius: BorderRadius.circular(
+                            AppStyle.radiusPill,
+                          ),
                         ),
                       ),
                     ),
@@ -536,14 +542,15 @@ final ok = await _repository
                       children: [
                         Expanded(
                           child: InkWell(
-                            borderRadius:
-                                BorderRadius.circular(AppStyle.radiusControl),
+                            borderRadius: BorderRadius.circular(
+                              AppStyle.radiusControl,
+                            ),
                             onTap: isSaving
                                 ? null
                                 : () => setSheetState(
-                                      () => paymentStatus =
-                                          PaymentStatus.belumBayar,
-                                    ),
+                                    () => paymentStatus =
+                                        PaymentStatus.belumBayar,
+                                  ),
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               decoration: BoxDecoration(
@@ -578,14 +585,15 @@ final ok = await _repository
                         const SizedBox(width: 10),
                         Expanded(
                           child: InkWell(
-                            borderRadius:
-                                BorderRadius.circular(AppStyle.radiusControl),
+                            borderRadius: BorderRadius.circular(
+                              AppStyle.radiusControl,
+                            ),
                             onTap: isSaving
                                 ? null
                                 : () => setSheetState(
-                                      () => paymentStatus =
-                                          PaymentStatus.sudahBayar,
-                                    ),
+                                    () => paymentStatus =
+                                        PaymentStatus.sudahBayar,
+                                  ),
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               decoration: BoxDecoration(
@@ -709,22 +717,23 @@ final ok = await _repository
                         child: ListView.separated(
                           shrinkWrap: true,
                           itemCount: activePackages.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 8),
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (_, index) {
                             final pkg = activePackages[index];
-                            final isSelected = selectedPkgId == pkg.id ||
+                            final isSelected =
+                                selectedPkgId == pkg.id ||
                                 selectedPkgName == pkg.name;
                             return InkWell(
-                              borderRadius:
-                                  BorderRadius.circular(AppStyle.radiusControl),
+                              borderRadius: BorderRadius.circular(
+                                AppStyle.radiusControl,
+                              ),
                               onTap: isSaving
                                   ? null
                                   : () => setSheetState(() {
-                                        selectedPkgId = pkg.id;
-                                        selectedPkgName = pkg.name;
-                                        selectedPkgPrice = pkg.price;
-                                      }),
+                                      selectedPkgId = pkg.id;
+                                      selectedPkgName = pkg.name;
+                                      selectedPkgPrice = pkg.price;
+                                    }),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 14,
@@ -764,11 +773,12 @@ final ok = await _repository
                                           const SizedBox(height: 2),
                                           Text(
                                             '${pkg.formattedSpeed} • ${pkg.formattedPrice}/bln',
-                                            style:
-                                                AppStyle.tabularNumber.copyWith(
-                                              fontSize: 12,
-                                              color: AppConstants.textSecondary,
-                                            ),
+                                            style: AppStyle.tabularNumber
+                                                .copyWith(
+                                                  fontSize: 12,
+                                                  color: AppConstants
+                                                      .textSecondary,
+                                                ),
                                           ),
                                         ],
                                       ),
@@ -808,11 +818,13 @@ final ok = await _repository
                                 String? finalPaymentMethod;
                                 if (isPaid) {
                                   if (isOtherSelected) {
-                                    final customText =
-                                        customMethodController.text.trim();
+                                    final customText = customMethodController
+                                        .text
+                                        .trim();
                                     if (customText.isEmpty) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
                                         const SnackBar(
                                           backgroundColor:
                                               AppConstants.statusWarning,
@@ -832,14 +844,14 @@ final ok = await _repository
                                 setSheetState(() => isSaving = true);
                                 final ok = await _repository
                                     .verifyPackageAndPayment(
-                                  customerId: customer.id,
-                                  isPackageVerified: true,
-                                  paymentStatus: paymentStatus,
-                                  paymentMethod: finalPaymentMethod,
-                                  updatedPackageId: selectedPkgId.isNotEmpty
-                                      ? selectedPkgId
-                                      : null,
-                                );
+                                      customerId: customer.id,
+                                      isPackageVerified: true,
+                                      paymentStatus: paymentStatus,
+                                      paymentMethod: finalPaymentMethod,
+                                      updatedPackageId: selectedPkgId.isNotEmpty
+                                          ? selectedPkgId
+                                          : null,
+                                    );
                                 if (!ctx.mounted) return;
                                 Navigator.pop(ctx);
                                 if (!mounted) return;
@@ -851,8 +863,8 @@ final ok = await _repository
                                     content: Text(
                                       ok
                                           ? (isPaid
-                                              ? '${customer.fullName} ditandai LUNAS ($finalPaymentMethod) & tersinkron ke website.'
-                                              : 'Status pembayaran & paket ${customer.fullName} diperbarui.')
+                                                ? '${customer.fullName} ditandai LUNAS ($finalPaymentMethod) & tersinkron ke website.'
+                                                : 'Status pembayaran & paket ${customer.fullName} diperbarui.')
                                           : 'Gagal menyimpan status pembayaran.',
                                     ),
                                   ),
@@ -872,8 +884,8 @@ final ok = await _repository
                           isSaving
                               ? 'Menyimpan...'
                               : isPaid
-                                  ? 'Simpan & Tandai Lunas'
-                                  : 'Simpan Perubahan',
+                              ? 'Simpan & Tandai Lunas'
+                              : 'Simpan Perubahan',
                         ),
                       ),
                     ),
@@ -926,8 +938,9 @@ final ok = await _repository
               if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  backgroundColor:
-                      ok ? AppConstants.textPrimary : AppConstants.brandRed,
+                  backgroundColor: ok
+                      ? AppConstants.textPrimary
+                      : AppConstants.brandRed,
                   content: Text(
                     ok
                         ? 'Request ${customer.fullName} ditolak dan dihapus.'
@@ -944,8 +957,9 @@ final ok = await _repository
   }
 
   void _showChangePackageSheet(CustomerModel customer) {
-    final activePackages =
-        _repository.packages.where((p) => p.isActive).toList();
+    final activePackages = _repository.packages
+        .where((p) => p.isActive)
+        .toList();
     String selectedPkgName = customer.selectedPackage;
     bool isSaving = false;
 
@@ -973,8 +987,9 @@ final ok = await _repository
                       margin: const EdgeInsets.only(bottom: 16),
                       decoration: BoxDecoration(
                         color: AppConstants.hairlineBorderStrong,
-                        borderRadius:
-                            BorderRadius.circular(AppStyle.radiusPill),
+                        borderRadius: BorderRadius.circular(
+                          AppStyle.radiusPill,
+                        ),
                       ),
                     ),
                   ),
@@ -1020,13 +1035,14 @@ final ok = await _repository
                           final pkg = activePackages[index];
                           final isSelected = selectedPkgName == pkg.name;
                           return InkWell(
-                            borderRadius:
-                                BorderRadius.circular(AppStyle.radiusControl),
+                            borderRadius: BorderRadius.circular(
+                              AppStyle.radiusControl,
+                            ),
                             onTap: isSaving
                                 ? null
                                 : () => setSheetState(
-                                      () => selectedPkgName = pkg.name,
-                                    ),
+                                    () => selectedPkgName = pkg.name,
+                                  ),
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 14,
@@ -1066,11 +1082,12 @@ final ok = await _repository
                                         const SizedBox(height: 2),
                                         Text(
                                           '${pkg.formattedSpeed} • ${pkg.formattedPrice}/bln',
-                                          style:
-                                              AppStyle.tabularNumber.copyWith(
-                                            fontSize: 12,
-                                            color: AppConstants.textSecondary,
-                                          ),
+                                          style: AppStyle.tabularNumber
+                                              .copyWith(
+                                                fontSize: 12,
+                                                color:
+                                                    AppConstants.textSecondary,
+                                              ),
                                         ),
                                       ],
                                     ),
@@ -1096,7 +1113,8 @@ final ok = await _repository
                     width: double.infinity,
                     height: 48,
                     child: ElevatedButton(
-                      onPressed: isSaving ||
+                      onPressed:
+                          isSaving ||
                               activePackages.isEmpty ||
                               selectedPkgName == customer.selectedPackage
                           ? null
@@ -1187,8 +1205,9 @@ final ok = await _repository
               if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  backgroundColor:
-                      ok ? AppConstants.textPrimary : AppConstants.brandRed,
+                  backgroundColor: ok
+                      ? AppConstants.textPrimary
+                      : AppConstants.brandRed,
                   content: Text(
                     ok
                         ? 'Data ${customer.fullName} telah dihapus.'
@@ -1218,10 +1237,7 @@ final ok = await _repository
         ),
         content: const Text(
           'Sesi Admin Dispatcher akan diakhiri dari perangkat ini.',
-          style: TextStyle(
-            fontSize: 13,
-            color: AppConstants.textSecondary,
-          ),
+          style: TextStyle(fontSize: 13, color: AppConstants.textSecondary),
         ),
         actions: [
           TextButton(
@@ -1263,8 +1279,9 @@ final ok = await _repository
         final waitingCount = all
             .where((c) => c.status == CustomerStatus.menungguJadwal)
             .length;
-        final completedCount =
-            all.where((c) => c.status == CustomerStatus.selesai).length;
+        final completedCount = all
+            .where((c) => c.status == CustomerStatus.selesai)
+            .length;
 
         return Scaffold(
           backgroundColor: AppConstants.canvasBackground,
@@ -1306,7 +1323,7 @@ final ok = await _repository
                 onRefreshRequested: () => _repository.fetchCustomers(),
               ),
               PopupMenuButton<String>(
-                tooltip: 'Kelola Konten Website',
+                tooltip: 'Menu Manajemen & Akun',
                 icon: const Icon(
                   Icons.dashboard_customize_outlined,
                   size: 20,
@@ -1392,7 +1409,7 @@ final ok = await _repository
                         ),
                         SizedBox(width: 10),
                         Text(
-                          'Kelola Akun User',
+                          'Kelola & Daftar Akun User',
                           style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w500,
@@ -1663,10 +1680,7 @@ final ok = await _repository
     );
   }
 
-  Widget _buildFilterChip({
-    required String label,
-    required int index,
-  }) {
+  Widget _buildFilterChip({required String label, required int index}) {
     final bool isSelected = _currentTabIndex == index;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -1752,8 +1766,10 @@ final ok = await _repository
                 ),
                 const SizedBox(width: 8),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: needsAcc
                         ? AppConstants.statusWarningBg
@@ -1798,8 +1814,10 @@ final ok = await _repository
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: AppConstants.brandNavySoft,
                     borderRadius: BorderRadius.circular(6),
@@ -1815,8 +1833,10 @@ final ok = await _repository
                 ),
                 if (customer.isPackageVerified)
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: AppConstants.statusSuccessBg,
                       borderRadius: BorderRadius.circular(6),
@@ -1843,8 +1863,10 @@ final ok = await _repository
                   ),
                 if (isCompleted)
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: isPaid
                           ? AppConstants.statusSuccessBg
@@ -1958,10 +1980,8 @@ final ok = await _repository
                   icon: Icons.picture_as_pdf_outlined,
                   tooltip: 'Akses PDF STAB',
                   color: AppConstants.brandRed,
-                  onTap: () => StabPdfPreviewScreen.openForCustomer(
-                    context,
-                    customer,
-                  ),
+                  onTap: () =>
+                      StabPdfPreviewScreen.openForCustomer(context, customer),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -1973,8 +1993,9 @@ final ok = await _repository
                               backgroundColor: AppConstants.brandNavy,
                               foregroundColor: Colors.white,
                               minimumSize: const Size(0, 38),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
                             ),
                             onPressed: () => _showApprovalSheet(customer),
                             icon: const Icon(
@@ -1984,40 +2005,37 @@ final ok = await _repository
                             label: const Text('ACC / Verifikasi'),
                           )
                         : isCompleted
-                            ? ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: isPaid
-                                      ? AppConstants.statusSuccess
-                                      : AppConstants.brandNavy,
-                                  foregroundColor: Colors.white,
-                                  minimumSize: const Size(0, 38),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                  ),
-                                ),
-                                onPressed: () =>
-                                    _showPaymentAndPackageSheet(customer),
-                                icon: Icon(
-                                  isPaid
-                                      ? Icons.verified_rounded
-                                      : Icons.payments_outlined,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  isPaid
-                                      ? 'Lunas • Ubah'
-                                      : 'Konfirmasi Bayar',
-                                ),
-                              )
-                            : OutlinedButton.icon(
-                                onPressed: () =>
-                                    _showChangePackageSheet(customer),
-                                icon: const Icon(
-                                  Icons.swap_horiz_rounded,
-                                  size: 17,
-                                ),
-                                label: const Text('Ubah Paket'),
+                        ? ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: isPaid
+                                  ? AppConstants.statusSuccess
+                                  : AppConstants.brandNavy,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(0, 38),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
                               ),
+                            ),
+                            onPressed: () =>
+                                _showPaymentAndPackageSheet(customer),
+                            icon: Icon(
+                              isPaid
+                                  ? Icons.verified_rounded
+                                  : Icons.payments_outlined,
+                              size: 16,
+                            ),
+                            label: Text(
+                              isPaid ? 'Lunas • Ubah' : 'Konfirmasi Bayar',
+                            ),
+                          )
+                        : OutlinedButton.icon(
+                            onPressed: () => _showChangePackageSheet(customer),
+                            icon: const Icon(
+                              Icons.swap_horiz_rounded,
+                              size: 17,
+                            ),
+                            label: const Text('Ubah Paket'),
+                          ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -2133,8 +2151,9 @@ class _SwipeLeftDeleteWrapperState extends State<_SwipeLeftDeleteWrapper> {
                       margin: const EdgeInsets.symmetric(vertical: 4),
                       decoration: BoxDecoration(
                         color: AppConstants.brandRedSoft,
-                        borderRadius:
-                            BorderRadius.circular(AppStyle.radiusCard),
+                        borderRadius: BorderRadius.circular(
+                          AppStyle.radiusCard,
+                        ),
                         border: Border.all(
                           color: AppConstants.brandRed.withValues(alpha: 0.35),
                         ),

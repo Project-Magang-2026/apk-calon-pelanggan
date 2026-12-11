@@ -149,9 +149,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                                   : Icons.visibility_off_outlined,
                               size: 18,
                             ),
-                            onPressed: () => setDialogState(
-                              () => obscureNew = !obscureNew,
-                            ),
+                            onPressed: () =>
+                                setDialogState(() => obscureNew = !obscureNew),
                           ),
                         ),
                         validator: (val) => (val ?? '').trim().length < 6
@@ -179,8 +178,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                         ),
                         validator: (val) =>
                             (val ?? '').trim() != newPassController.text.trim()
-                                ? 'Konfirmasi kata sandi tidak cocok'
-                                : null,
+                            ? 'Konfirmasi kata sandi tidak cocok'
+                            : null,
                       ),
                     ],
                   ),
@@ -188,8 +187,9 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
               ),
               actions: [
                 TextButton(
-                  onPressed:
-                      isSaving ? null : () => Navigator.pop(dialogContext),
+                  onPressed: isSaving
+                      ? null
+                      : () => Navigator.pop(dialogContext),
                   child: const Text('Batal'),
                 ),
                 ElevatedButton(
@@ -212,7 +212,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                                 res.success
                                     ? 'Kata sandi @${user.username} berhasil direset.'
                                     : (res.error ??
-                                        'Gagal mereset kata sandi.'),
+                                          'Gagal mereset kata sandi.'),
                               ),
                               backgroundColor: res.success
                                   ? AppConstants.statusSuccess
@@ -282,8 +282,9 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
               ? 'Akun @${user.username} berhasil dihapus.'
               : (res.error ?? 'Gagal menghapus akun.'),
         ),
-        backgroundColor:
-            res.success ? AppConstants.statusSuccess : AppConstants.brandRed,
+        backgroundColor: res.success
+            ? AppConstants.statusSuccess
+            : AppConstants.brandRed,
       ),
     );
     if (res.success) {
@@ -291,10 +292,42 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     }
   }
 
+  Future<void> _openRegisterUser() async {
+    final created = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const RegisterScreen()),
+    );
+    if (created != null && mounted) {
+      _loadUsers();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final currentUsername =
-        (_authService.currentUser?.username ?? '').trim().toLowerCase();
+    final isAdmin = _authService.currentUser?.isAdmin ?? false;
+    if (!isAdmin) {
+      return Scaffold(
+        backgroundColor: AppConstants.canvasBackground,
+        appBar: AppBar(title: const Text('Kelola Akun User')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'Akses ditolak. Menu kelola & pendaftaran user hanya untuk Admin.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13.5,
+                color: AppConstants.textSecondary,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final currentUsername = (_authService.currentUser?.username ?? '')
+        .trim()
+        .toLowerCase();
     final filtered = _filteredUsers;
 
     return Scaffold(
@@ -310,20 +343,19 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: TextButton.icon(
-              onPressed: () async {
-                final created = await Navigator.push<String>(
-                  context,
-                  MaterialPageRoute(builder: (_) => const RegisterScreen()),
-                );
-                if (created != null && mounted) {
-                  _loadUsers();
-                }
-              },
+              onPressed: _openRegisterUser,
               icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-              label: const Text('Tambah'),
+              label: const Text('Daftar User'),
             ),
           ),
         ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: AppConstants.brandNavy,
+        foregroundColor: Colors.white,
+        onPressed: _openRegisterUser,
+        icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
+        label: const Text('Daftarkan User'),
       ),
       body: Column(
         children: [
@@ -359,8 +391,9 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                       _buildFilterChip('Semua (${_users.length})', null),
                       const SizedBox(width: 8),
                       ...UserRole.values.map((role) {
-                        final count =
-                            _users.where((u) => u.role == role).length;
+                        final count = _users
+                            .where((u) => u.role == role)
+                            .length;
                         return Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: _buildFilterChip(
@@ -399,7 +432,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                             ],
                           )
                         : ListView.separated(
-                            padding: const EdgeInsets.all(16),
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
                             itemCount: filtered.length,
                             separatorBuilder: (_, _) =>
                                 const SizedBox(height: 10),
@@ -407,7 +440,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                               final user = filtered[index];
                               final isSelf =
                                   user.username.trim().toLowerCase() ==
-                                      currentUsername;
+                                  currentUsername;
                               return _buildUserCard(user, isSelf: isSelf);
                             },
                           ),
