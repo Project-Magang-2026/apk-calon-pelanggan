@@ -10,8 +10,15 @@ class SettingsScreen extends StatefulWidget {
   /// Hanya `true` saat dibuka oleh role Admin agar pengaturan nama aplikasi,
   /// logo, dan alamat kantor hanya bisa diubah oleh Admin.
   final bool isAdmin;
+  final bool embedded;
+  final VoidCallback? onOpenDrawer;
 
-  const SettingsScreen({super.key, this.isAdmin = false});
+  const SettingsScreen({
+    super.key,
+    this.isAdmin = false,
+    this.embedded = false,
+    this.onOpenDrawer,
+  });
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -221,19 +228,101 @@ final response = await http
     );
   }
 
+  Widget _buildEmbeddedHeader() {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFFFFFFFF),
+            Color(0xFFF4F6FE),
+            Color(0xFFE3E8FA),
+          ],
+        ),
+        borderRadius: const BorderRadius.vertical(
+          bottom: Radius.circular(24),
+        ),
+        border: Border(
+          bottom: BorderSide(
+            color: AppConstants.brandNavy.withValues(alpha: 0.12),
+          ),
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          child: Row(
+            children: [
+              if (widget.onOpenDrawer != null) ...[
+                Material(
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(
+                      color: AppConstants.brandNavy.withValues(alpha: 0.12),
+                    ),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: widget.onOpenDrawer,
+                    child: const SizedBox(
+                      width: 38,
+                      height: 38,
+                      child: Icon(
+                        Icons.menu_rounded,
+                        size: 20,
+                        color: AppConstants.brandNavy,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Pengaturan',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.25,
+                        color: AppConstants.brandNavy,
+                      ),
+                    ),
+                    SizedBox(height: 1),
+                    Text(
+                      'Server API & Branding Perusahaan',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppConstants.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppConstants.canvasBackground,
-      appBar: AppBar(
-        title: const Text('Pengaturan Server'),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Column(
+    final scrollBody = SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Header Section
@@ -426,9 +515,12 @@ final response = await http
                         Row(
                           children: [
                             Container(
-                              width: 76,
+                              width: 116,
                               height: 54,
-                              padding: const EdgeInsets.all(6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 6,
+                              ),
                               decoration: BoxDecoration(
                                 color: AppConstants.surfaceSecondary,
                                 borderRadius: BorderRadius.circular(10),
@@ -447,7 +539,7 @@ final response = await http
                                           _pendingLogoBytes!,
                                           fit: BoxFit.contain,
                                         )
-                                      : const AppBrandLogo(height: 40),
+                                      : const AppBrandLogo(height: 38),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
@@ -751,7 +843,26 @@ ListenableBuilder(
             ),
           ),
         ),
+      );
+
+    if (widget.embedded) {
+      return ColoredBox(
+        color: const Color(0xFFF4F6FB),
+        child: Column(
+          children: [
+            _buildEmbeddedHeader(),
+            Expanded(child: scrollBody),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: AppConstants.canvasBackground,
+      appBar: AppBar(
+        title: const Text('Pengaturan Server'),
       ),
+      body: scrollBody,
     );
   }
 

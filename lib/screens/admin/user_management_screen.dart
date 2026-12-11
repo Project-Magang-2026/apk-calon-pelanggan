@@ -5,7 +5,14 @@ import '../../utils/constants.dart';
 import '../auth/register_screen.dart';
 
 class UserManagementScreen extends StatefulWidget {
-  const UserManagementScreen({super.key});
+  final bool embedded;
+  final VoidCallback? onOpenDrawer;
+
+  const UserManagementScreen({
+    super.key,
+    this.embedded = false,
+    this.onOpenDrawer,
+  });
 
   @override
   State<UserManagementScreen> createState() => _UserManagementScreenState();
@@ -302,26 +309,156 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     }
   }
 
+  Widget _buildEmbeddedHeader() {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFFFFFFFF),
+            Color(0xFFF4F6FE),
+            Color(0xFFE3E8FA),
+          ],
+        ),
+        borderRadius: const BorderRadius.vertical(
+          bottom: Radius.circular(24),
+        ),
+        border: Border(
+          bottom: BorderSide(
+            color: AppConstants.brandNavy.withValues(alpha: 0.12),
+          ),
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          child: Row(
+            children: [
+              if (widget.onOpenDrawer != null) ...[
+                Material(
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(
+                      color: AppConstants.brandNavy.withValues(alpha: 0.12),
+                    ),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: widget.onOpenDrawer,
+                    child: const SizedBox(
+                      width: 38,
+                      height: 38,
+                      child: Icon(
+                        Icons.menu_rounded,
+                        size: 20,
+                        color: AppConstants.brandNavy,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Kelola Akun User',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.25,
+                        color: AppConstants.brandNavy,
+                      ),
+                    ),
+                    SizedBox(height: 1),
+                    Text(
+                      'Pendaftaran akun khusus Admin',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppConstants.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Muat Ulang',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(
+                  Icons.refresh_rounded,
+                  size: 20,
+                  color: AppConstants.brandNavy,
+                ),
+                onPressed: _loadUsers,
+              ),
+              const SizedBox(width: 4),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppConstants.brandRed,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: _openRegisterUser,
+                icon: const Icon(Icons.person_add_alt_1_rounded, size: 15),
+                label: const Text(
+                  'Daftar',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isAdmin = _authService.currentUser?.isAdmin ?? false;
     if (!isAdmin) {
-      return Scaffold(
-        backgroundColor: AppConstants.canvasBackground,
-        appBar: AppBar(title: const Text('Kelola Akun User')),
-        body: const Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text(
-              'Akses ditolak. Menu kelola & pendaftaran user hanya untuk Admin.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13.5,
-                color: AppConstants.textSecondary,
-              ),
+      const deniedBody = Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Akses ditolak. Menu kelola & pendaftaran user hanya untuk Admin.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13.5,
+              color: AppConstants.textSecondary,
             ),
           ),
         ),
+      );
+      if (widget.embedded) {
+        return ColoredBox(
+          color: const Color(0xFFF4F6FB),
+          child: Column(
+            children: [
+              _buildEmbeddedHeader(),
+              const Expanded(child: deniedBody),
+            ],
+          ),
+        );
+      }
+      return Scaffold(
+        backgroundColor: AppConstants.canvasBackground,
+        appBar: AppBar(title: const Text('Kelola Akun User')),
+        body: deniedBody,
       );
     }
 
@@ -329,6 +466,116 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         .trim()
         .toLowerCase();
     final filtered = _filteredUsers;
+
+    final contentColumn = Column(
+      children: [
+        if (widget.embedded) _buildEmbeddedHeader(),
+        // Search & Filter Role
+        Container(
+          color: widget.embedded
+              ? Colors.transparent
+              : AppConstants.surfacePrimary,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          child: Column(
+            children: [
+              TextField(
+                controller: _searchController,
+                onChanged: (v) => setState(() => _searchQuery = v),
+                decoration: InputDecoration(
+                  hintText: 'Cari nama, username, atau email...',
+                  filled: true,
+                  fillColor: AppConstants.surfacePrimary,
+                  isDense: true,
+                  prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        )
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _buildFilterChip('Semua (${_users.length})', null),
+                    const SizedBox(width: 8),
+                    ...UserRole.values.map((role) {
+                      final count = _users
+                          .where((u) => u.role == role)
+                          .length;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: _buildFilterChip(
+                          '${_roleLabel(role)} ($count)',
+                          role,
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (!widget.embedded) const Divider(height: 1),
+
+        // Daftar User
+        Expanded(
+          child: _isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : RefreshIndicator(
+                  color: AppConstants.brandNavy,
+                  onRefresh: _loadUsers,
+                  child: filtered.isEmpty
+                      ? ListView(
+                          children: const [
+                            SizedBox(height: 80),
+                            Center(
+                              child: Text(
+                                'Belum ada akun user terdaftar.',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  color: AppConstants.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : ListView.separated(
+                          padding: EdgeInsets.fromLTRB(
+                            16,
+                            widget.embedded ? 6 : 16,
+                            16,
+                            widget.embedded ? 24 : 88,
+                          ),
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (context, index) {
+                            final user = filtered[index];
+                            final isSelf =
+                                user.username.trim().toLowerCase() ==
+                                    currentUsername;
+                            return _buildUserCard(user, isSelf: isSelf);
+                          },
+                        ),
+                ),
+        ),
+      ],
+    );
+
+    if (widget.embedded) {
+      return ColoredBox(
+        color: const Color(0xFFF4F6FB),
+        child: contentColumn,
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppConstants.canvasBackground,
@@ -357,97 +604,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
         label: const Text('Daftarkan User'),
       ),
-      body: Column(
-        children: [
-          // Search & Filter Role
-          Container(
-            color: AppConstants.surfacePrimary,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: Column(
-              children: [
-                TextField(
-                  controller: _searchController,
-                  onChanged: (v) => setState(() => _searchQuery = v),
-                  decoration: InputDecoration(
-                    hintText: 'Cari nama, username, atau email...',
-                    isDense: true,
-                    prefixIcon: const Icon(Icons.search_rounded, size: 19),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                          )
-                        : null,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _buildFilterChip('Semua (${_users.length})', null),
-                      const SizedBox(width: 8),
-                      ...UserRole.values.map((role) {
-                        final count = _users
-                            .where((u) => u.role == role)
-                            .length;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: _buildFilterChip(
-                            '${_roleLabel(role)} ($count)',
-                            role,
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-
-          // Daftar User
-          Expanded(
-            child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : RefreshIndicator(
-                    onRefresh: _loadUsers,
-                    child: filtered.isEmpty
-                        ? ListView(
-                            children: const [
-                              SizedBox(height: 80),
-                              Center(
-                                child: Text(
-                                  'Belum ada akun user terdaftar.',
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    color: AppConstants.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-                            itemCount: filtered.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, index) {
-                              final user = filtered[index];
-                              final isSelf =
-                                  user.username.trim().toLowerCase() ==
-                                  currentUsername;
-                              return _buildUserCard(user, isSelf: isSelf);
-                            },
-                          ),
-                  ),
-          ),
-        ],
-      ),
+      body: contentColumn,
     );
   }
 
