@@ -200,7 +200,10 @@ class ApiService {
     if (decoded is List) {
       rawData = decoded;
     } else if (decoded is Map) {
-      rawData = decoded['data'] ?? decoded['customers'] ?? decoded['items'];
+      rawData = decoded['data'] ??
+          decoded['customers'] ??
+          decoded['jobs'] ??
+          decoded['items'];
     }
 
     if (rawData is! List) return [];
@@ -296,7 +299,7 @@ class ApiService {
     throw Exception('HTTP ${response.statusCode} pada $url');
   }
 
-  /// Teknisi: Ambil daftar tugas khusus tim teknisi tertentu
+  /// Teknisi: Ambil daftar tugas khusus teknisi tertentu
   static Future<List<CustomerModel>> fetchJobsForTechnician(
     String technicianName,
   ) async {
@@ -309,12 +312,17 @@ class ApiService {
         .get(Uri.parse(url), headers: headers)
         .timeout(const Duration(seconds: 45));
 
-    debugPrint('[ApiService] GET $url -> ${response.statusCode}');
-
     if (response.statusCode == 200) {
-      return _parseCustomerList(response.body);
+      final list = _parseCustomerList(response.body);
+      debugPrint(
+        '[ApiService] GET $url -> 200 (${list.length} jobs) body=${response.body.length > 300 ? '${response.body.substring(0, 300)}...' : response.body}',
+      );
+      return list;
     }
-    throw Exception('HTTP ${response.statusCode} pada $url');
+    debugPrint(
+      '[ApiService] GET $url -> ${response.statusCode}: ${response.body}',
+    );
+    throw Exception(_extractServerError(response));
   }
 
   /// Publik: Ambil daftar paket aktif yang sinkron dengan website

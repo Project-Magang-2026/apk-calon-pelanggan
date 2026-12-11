@@ -541,49 +541,81 @@ Future<void> _contactCustomer(CustomerModel job) async {
     required String emptyTitle,
     required String emptySubtitle,
   }) {
+    if (_repository.isLoading && _repository.allCustomers.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
     if (jobList.isEmpty) {
-      return Center(
-        child: Padding(
+      final loadError = _repository.lastError;
+      return RefreshIndicator(
+        color: AppConstants.brandNavy,
+        onRefresh: () =>
+            _repository.fetchJobsForTechnician(widget.technicianName),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: AppConstants.surfacePrimary,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppConstants.hairlineBorder),
-                ),
-                child: Icon(
-                  emptyIcon,
-                  size: 26,
-                  color: AppConstants.textTertiary,
-                ),
+          children: [
+            const SizedBox(height: 60),
+            Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: AppConstants.surfacePrimary,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: loadError != null
+                            ? AppConstants.brandRed.withValues(alpha: 0.4)
+                            : AppConstants.hairlineBorder,
+                      ),
+                    ),
+                    child: Icon(
+                      loadError != null
+                          ? Icons.error_outline_rounded
+                          : emptyIcon,
+                      size: 26,
+                      color: loadError != null
+                          ? AppConstants.brandRed
+                          : AppConstants.textTertiary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    loadError != null ? 'Gagal Memuat Jadwal' : emptyTitle,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
+                      color: AppConstants.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    loadError ?? emptySubtitle,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      height: 1.4,
+                      color: AppConstants.textSecondary,
+                    ),
+                  ),
+                  if (loadError != null) ...[
+                    const SizedBox(height: 14),
+                    OutlinedButton.icon(
+                      onPressed: () => _repository.fetchJobsForTechnician(
+                        widget.technicianName,
+                      ),
+                      icon: const Icon(Icons.refresh_rounded, size: 17),
+                      label: const Text('Coba Lagi'),
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(height: 14),
-              Text(
-                emptyTitle,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.2,
-                  color: AppConstants.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                emptySubtitle,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  height: 1.4,
-                  color: AppConstants.textSecondary,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     }

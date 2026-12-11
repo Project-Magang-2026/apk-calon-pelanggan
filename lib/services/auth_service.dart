@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/user_model.dart';
 import 'api_service.dart';
+import 'customer_repository.dart';
 import 'fcm_service.dart';
 
 class AuthService extends ChangeNotifier {
@@ -92,10 +93,12 @@ class AuthService extends ChangeNotifier {
         'role': role.name,
         'email': cleanEmail,
       };
-      if (role == UserRole.technician &&
-          technicianTeam != null &&
-          technicianTeam.isNotEmpty) {
-        body['technicianTeam'] = technicianTeam;
+      if (role == UserRole.technician) {
+        final resolvedTeam =
+            (technicianTeam != null && technicianTeam.trim().isNotEmpty)
+                ? technicianTeam.trim()
+                : cleanName;
+        body['technicianTeam'] = resolvedTeam;
       }
 
       final response = await http
@@ -540,11 +543,10 @@ class AuthService extends ChangeNotifier {
 
     // 2. Fallback ke Firestore collection `users` (collection utama backend),
     // lalu `app_users` (legacy) jika `users` kosong atau gagal diakses.
-    String? firestoreError;
-    for (final collectionName in const [
-      _backendUsersCollection,
-      _usersCollection,
-    ]) {
+String? firestoreError;
+for (final collectionName in const [
+  _backendUsersCollection,
+]) {
       try {
         final snap = await FirebaseFirestore.instance
             .collection(collectionName)
@@ -746,6 +748,7 @@ class AuthService extends ChangeNotifier {
 
   Future<void> logout() async {
     await FcmService.unsubscribeAll();
+    CustomerRepository().clearSessionData();
     _currentUser = null;
     _lastError = null;
     notifyListeners();

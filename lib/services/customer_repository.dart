@@ -4,6 +4,7 @@ import '../models/customer_model.dart';
 import '../models/package_model.dart';
 import '../utils/constants.dart';
 import 'api_service.dart';
+import 'auth_service.dart';
 import 'settings_service.dart';
 
 class CustomerRepository extends ChangeNotifier {
@@ -212,27 +213,80 @@ class CustomerRepository extends ChangeNotifier {
     }
   }
 
+  List<String> _technicianIdentities(String technicianName) {
+    final identities = <String>[];
+    final seen = <String>{};
+    void add(String? raw) {
+      final clean = (raw ?? '').trim();
+      if (clean.isNotEmpty && seen.add(clean.toLowerCase())) {
+        identities.add(clean);
+      }
+    }
+
+    add(technicianName);
+    final currentUser = AuthService().currentUser;
+    if (currentUser != null && currentUser.isTechnician) {
+      add(currentUser.fullName);
+      add(currentUser.teamName);
+      add(currentUser.username);
+    }
+    return identities;
+  }
+
   Future<void> fetchJobsForTechnician(String technicianName) async {
     _activeTechnicianName = technicianName;
     _isLoading = true;
     notifyListeners();
 
     try {
-      // Ambil semua pelanggan terlebih dahulu agar penugasan multi-teknisi
-      // (format "Teknisi A, Teknisi B") tetap terbaca di setiap HP teknisi.
-      List<CustomerModel> jobs;
+      final identities = _technicianIdentities(technicianName);
+      List<CustomerModel> jobs = [];
+
+      // 1. Coba ambil semua pelanggan terlebih dahulu agar penugasan
+      // multi-teknisi (format "Teknisi A, Teknisi B") tetap terbaca.
+      bool loadedFromAll = false;
       try {
         final allCustomers = await ApiService.fetchAllCustomers();
         jobs = _filterJobsForTechnician(allCustomers, technicianName);
-      } catch (_) {
-        jobs = await ApiService.fetchJobsForTechnician(technicianName);
+        loadedFromAll = true;
+      } catch (e) {
+        debugPrint(
+          '[CustomerRepository] fetchAllCustomers untuk teknisi tidak diizinkan ($e), lanjut ke /api/technician/jobs',
+        );
       }
+
+      // 2. Jika endpoint /api/admin/customers tidak bisa diakses role teknisi,
+      // gunakan endpoint khusus /api/technician/jobs/:name (coba semua alias
+      // identitas akun: fullName, teamName, username).
+      if (!loadedFromAll) {
+        final mergedById = <String, CustomerModel>{};
+        Object? lastTechErr;
+        bool anySuccess = false;
+
+        for (final identity in identities) {
+          try {
+            final fetched = await ApiService.fetchJobsForTechnician(identity);
+            anySuccess = true;
+            for (final job in fetched) {
+              mergedById[job.id] = job;
+            }
+          } catch (e) {
+            lastTechErr = e;
+          }
+        }
+
+        if (!anySuccess && lastTechErr != null) {
+          throw lastTechErr;
+        }
+        jobs = mergedById.values.toList();
+      }
+
       _customers
         ..clear()
         ..addAll(jobs);
       _lastError = null;
       debugPrint(
-        '[CustomerRepository] Loaded ${jobs.length} jobs for $technicianName',
+        '[CustomerRepository] Loaded ${jobs.length} jobs for $technicianName (identities: $identities)',
       );
     } catch (e) {
       _lastError = e.toString().replaceFirst('Exception: ', '');
@@ -259,6 +313,14 @@ class CustomerRepository extends ChangeNotifier {
     _refreshTimer = null;
   }
 
+  void clearSessionData() {
+    stopAutoRefresh();
+    _customers.clear();
+    _activeTechnicianName = null;
+    _lastError = null;
+    notifyListeners();
+  }
+
   // ==================== QUERY / FILTER ====================
 
   List<CustomerModel> getCustomersByStatus(CustomerStatus status) {
@@ -273,8 +335,10 @@ class CustomerRepository extends ChangeNotifier {
     List<CustomerModel> source,
     String technicianName,
   ) {
-    final target = technicianName.trim().toLowerCase();
-    if (target.isEmpty) return [];
+    final targets = _technicianIdentities(technicianName)
+        .map((e) => e.toLowerCase())
+        .toList();
+    if (targets.isEmpty) return [];
 
     return source.where((c) {
       final isValidStatus = c.status == CustomerStatus.dijadwalkan ||
@@ -289,14 +353,18 @@ class CustomerRepository extends ChangeNotifier {
       final parts = assignedRaw
           .split(',')
           .map((e) => e.trim())
-          .where((e) => e.isNotEmpty);
+          .where((e) => e.isNotEmpty)
+          .toList();
 
-      for (final part in parts) {
-        if (part == target || part.contains(target) || target.contains(part)) {
-          return true;
+      for (final target in targets) {
+        for (final part in parts) {
+          if (part == target || part.contains(target) || target.contains(part)) {
+            return true;
+          }
         }
+        if (assignedRaw.contains(target)) return true;
       }
-      return assignedRaw.contains(target);
+      return false;
     }).toList();
   }
 
