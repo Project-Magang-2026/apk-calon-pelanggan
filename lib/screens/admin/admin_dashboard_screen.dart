@@ -29,6 +29,19 @@ enum _AdminCustomerFilter {
   const _AdminCustomerFilter(this.label);
 }
 
+class _NoScrollbarScrollBehavior extends MaterialScrollBehavior {
+  const _NoScrollbarScrollBehavior();
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    return child;
+  }
+}
+
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
 
@@ -37,7 +50,6 @@ class AdminDashboardScreen extends StatefulWidget {
 }
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final CustomerRepository _repository = CustomerRepository();
   final AuthService _authService = AuthService();
   final TextEditingController _searchController = TextEditingController();
@@ -1948,7 +1960,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   ),
                   onPressed: () {
                     Navigator.pop(context);
-                    _confirmLogout();
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) _confirmLogout();
+                    });
                   },
                   icon: const Icon(Icons.logout_rounded, size: 18),
                   label: const Text(
@@ -2032,7 +2046,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  Widget _buildHomeTab(List<CustomerModel> all) {
+  Widget _buildHomeTab(
+    List<CustomerModel> all, {
+    required VoidCallback onOpenDrawer,
+  }) {
     final needsAccList = all
         .where(
           (c) =>
@@ -2118,8 +2135,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               ),
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(12),
-                                onTap: () =>
-                                    _scaffoldKey.currentState?.openDrawer(),
+                                onTap: onOpenDrawer,
                                 child: const SizedBox(
                                   width: 38,
                                   height: 38,
@@ -2156,8 +2172,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             ),
                             const SizedBox(width: 8),
                             GestureDetector(
-                              onTap: () =>
-                                  _scaffoldKey.currentState?.openDrawer(),
+                              onTap: onOpenDrawer,
                               child: Container(
                                 width: 38,
                                 height: 38,
@@ -2879,7 +2894,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  Widget _buildCustomersTab() {
+  Widget _buildCustomersTab({required VoidCallback onOpenDrawer}) {
     final activeFilter = _filterTabs[_currentTabIndex];
     final activeCount = _customersForFilter(activeFilter).length;
 
@@ -2922,7 +2937,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
-                      onTap: () => _scaffoldKey.currentState?.openDrawer(),
+                      onTap: onOpenDrawer,
                       child: const SizedBox(
                         width: 38,
                         height: 38,
@@ -3032,9 +3047,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         SizedBox(
           height: 34,
           child: ScrollConfiguration(
-            behavior: ScrollConfiguration.of(context).copyWith(
-              scrollbars: false,
-            ),
+            behavior: const _NoScrollbarScrollBehavior(),
             child: ListView.separated(
               controller: _chipScrollController,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -3250,33 +3263,44 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _repository,
-      builder: (context, _) {
-        final all = _repository.customers;
-        return Scaffold(
-          key: _scaffoldKey,
-          backgroundColor: const Color(0xFFF4F6FB),
-          drawer: _buildAdminDrawer(),
-          body: IndexedStack(
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F6FB),
+      drawer: _buildAdminDrawer(),
+      body: Builder(
+        builder: (scaffoldContext) {
+          void openDrawer() {
+            Scaffold.of(scaffoldContext).openDrawer();
+          }
+
+          return IndexedStack(
             index: _bottomNavIndex,
             children: [
-              _buildHomeTab(all),
-              _buildCustomersTab(),
+              AnimatedBuilder(
+                animation: _repository,
+                builder: (context, _) => _buildHomeTab(
+                  _repository.customers,
+                  onOpenDrawer: openDrawer,
+                ),
+              ),
+              AnimatedBuilder(
+                animation: _repository,
+                builder: (context, _) =>
+                    _buildCustomersTab(onOpenDrawer: openDrawer),
+              ),
               UserManagementScreen(
                 embedded: true,
-                onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
+                onOpenDrawer: openDrawer,
               ),
               SettingsScreen(
                 isAdmin: true,
                 embedded: true,
-                onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
+                onOpenDrawer: openDrawer,
               ),
             ],
-          ),
-          bottomNavigationBar: _buildBottomNavBar(),
-        );
-      },
+          );
+        },
+      ),
+      bottomNavigationBar: _buildBottomNavBar(),
     );
   }
 
