@@ -25,7 +25,7 @@ class StorageService {
     XFile photo,
     String customerId,
   ) async {
-final baseUrl = await ApiService.getPublicBaseUrl();
+    final baseUrl = await ApiService.getPublicBaseUrl();
     final authHeaders = await ApiService.buildAuthHeaders(
       includeJsonContentType: false,
     );
@@ -92,23 +92,6 @@ final request = http.MultipartRequest('POST', uri);
     throw Exception(errorMessage);
   }
 
-  static String _normalizeBaseUrl(String raw) {
-    var url = raw.trim().replaceAll(RegExp(r'/+$'), '');
-
-    if (url.toLowerCase().endsWith('/api')) {
-      url = url.substring(0, url.length - 4);
-    }
-
-    if (url.isEmpty ||
-        url.contains('localhost') ||
-        url.contains('127.0.0.1') ||
-        url.contains('10.0.2.2')) {
-      return ApiService.defaultProductionUrl;
-    }
-
-    return url;
-  }
-
   static MediaType _resolveContentType(XFile photo) {
     final mime = (photo.mimeType ?? '').toLowerCase();
 
@@ -136,7 +119,7 @@ final request = http.MultipartRequest('POST', uri);
   /// Upload gambar brosur/poster promo ke backend Go Fiber.
   /// Endpoint: POST /api/uploads/poster
   static Future<String> uploadPromoPoster(XFile photo) async {
-final baseUrl = await ApiService.getPublicBaseUrl();
+    final baseUrl = await ApiService.getPublicBaseUrl();
     final authHeaders = await ApiService.buildAuthHeaders(
       includeJsonContentType: false,
     );

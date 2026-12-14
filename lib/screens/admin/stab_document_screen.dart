@@ -1466,7 +1466,6 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
 
 class _SignaturePainter extends CustomPainter {
   final List<List<Offset>> strokes;
-
   _SignaturePainter({required this.strokes});
 
   @override
@@ -1497,5 +1496,25 @@ class _SignaturePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _SignaturePainter oldDelegate) => true;
+  bool shouldRepaint(covariant _SignaturePainter oldDelegate) {
+    // Hanya repaint jika data stroke berubah
+    // Bandingkan jumlah stroke terlebih dahulu (optimasi cepat)
+    if (oldDelegate.strokes.length != strokes.length) {
+      return true;
+    }
+    // Bandingkan setiap stroke secara mendalam
+    for (int i = 0; i < strokes.length; i++) {
+      final oldStroke = oldDelegate.strokes[i];
+      final newStroke = strokes[i];
+      if (oldStroke.length != newStroke.length) {
+        return true;
+      }
+      for (int j = 0; j < newStroke.length; j++) {
+        if (oldStroke[j] != newStroke[j]) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 }

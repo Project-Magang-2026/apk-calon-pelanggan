@@ -136,15 +136,12 @@ class ApiService {
     return headers;
   }
 
-  static String _normalizeBaseUrl(String raw) {
+  static String normalizeBaseUrl(String raw) {
     var url = raw.trim().replaceAll(RegExp(r'/+$'), '');
     if (url.toLowerCase().endsWith('/api')) {
       url = url.substring(0, url.length - 4);
     }
-    if (url.isEmpty ||
-        url.contains('localhost') ||
-        url.contains('127.0.0.1') ||
-        url.contains('10.0.2.2')) {
+    if (url.isEmpty) {
       return defaultProductionUrl;
     }
     return url;
@@ -152,13 +149,13 @@ class ApiService {
 
   static Future<String> _getBaseUrl() async {
     final savedUrl = await SettingsService().getApiBaseUrl();
-    return _normalizeBaseUrl(savedUrl);
+    return normalizeBaseUrl(savedUrl);
   }
 
   /// Dipakai oleh service lain yang butuh base URL backend.
   static Future<String> getPublicBaseUrl() async {
     final savedUrl = await SettingsService().getApiBaseUrl();
-    return _normalizeBaseUrl(savedUrl);
+    return normalizeBaseUrl(savedUrl);
   }
 
   static Future<String> getAdminApiKey() async {
@@ -267,13 +264,11 @@ class ApiService {
   static Future<bool> testConnection([String? customUrl]) async {
     try {
       final targetUrl = (customUrl != null && customUrl.trim().isNotEmpty)
-          ? _normalizeBaseUrl(customUrl)
+          ? normalizeBaseUrl(customUrl)
           : await _getBaseUrl();
-      final headers = await _authHeaders();
       final response = await http
-          .get(Uri.parse('$targetUrl/api/admin/customers'), headers: headers)
-          .timeout(const Duration(seconds: 45));
-
+          .get(Uri.parse('$targetUrl/api/packages'), headers: _publicHeaders)
+          .timeout(const Duration(seconds: 15));
       debugPrint(
         '[ApiService] testConnection $targetUrl -> ${response.statusCode}',
       );

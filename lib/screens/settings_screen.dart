@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import '../services/app_branding_service.dart';
 import '../services/customer_repository.dart';
+import '../services/update_service.dart';
 import '../utils/constants.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -37,14 +38,20 @@ Uint8List? _pendingLogoBytes;
   bool _pendingResetLogo = false;
   String _selectedLauncherPreset = 'default';
   bool _isSavingBranding = false;
-
   bool _isTesting = false;
   bool? _isConnected;
   String _statusMessage = 'Belum diuji';
+  
+// State untuk Update
+  late final Future<String> _versionFuture;
+  bool _isCheckingUpdate = false;
+  bool _isDownloadingUpdate = false;
+  double _downloadProgress = 0.0;
 
   @override
   void initState() {
     super.initState();
+    _versionFuture = UpdateService.getCurrentVersion();
     _urlController = TextEditingController(text: _repository.baseUrl);
     _appNameController = TextEditingController(text: _branding.appName);
     _officeAddressController =
@@ -225,6 +232,150 @@ final response = await http
         backgroundColor: AppConstants.statusSuccess,
         content: Text('Konfigurasi alamat server berhasil disimpan.'),
       ),
+    );
+  }
+
+Future<void> _checkAndUpdate() async {
+    setState(() {
+      _isCheckingUpdate = true;
+    });
+
+    try {
+      final updateData = await UpdateService.checkForUpdate();
+
+      if (!mounted) return;
+
+      if (updateData.error != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(updateData.error!),
+            backgroundColor: AppConstants.brandRed,
+          ),
+        );
+        return;
+      }
+
+      if (!updateData.hasUpdate) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Aplikasi Anda sudah menggunakan versi terbaru.'),
+            backgroundColor: AppConstants.statusSuccess,
+          ),
+        );
+        return;
+      }
+
+      _showDownloadDialog(
+        updateData.latestVersion,
+        updateData.downloadUrl,
+        updateData.currentVersion,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memeriksa pembaruan: $e'),
+          backgroundColor: AppConstants.brandRed,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isCheckingUpdate = false);
+      }
+    }
+  }
+
+  void _showDownloadDialog(
+    String latestVersion,
+    String downloadUrl,
+    String currentVersion,
+  ) {
+    _isDownloadingUpdate = false;
+    _downloadProgress = 0.0;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              title: const Text('Pembaruan Tersedia'),
+              content: _isDownloadingUpdate
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('Mengunduh pembaruan...'),
+                        const SizedBox(height: 16),
+                        LinearProgressIndicator(value: _downloadProgress),
+                        const SizedBox(height: 8),
+                        Text('${(_downloadProgress * 100).toStringAsFixed(0)}%'),
+                      ],
+                    )
+                  : Text(
+                      'Versi baru ($latestVersion) tersedia. Versi Anda saat ini: $currentVersion.\n\nApakah Anda ingin mengunduh dan menginstal sekarang?',
+                    ),
+              actions: [
+                if (!_isDownloadingUpdate)
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Nanti Saja'),
+                  ),
+                ElevatedButton(
+                  onPressed: _isDownloadingUpdate
+                      ? null
+                      : () async {
+                          setDialogState(() {
+                            _isDownloadingUpdate = true;
+                            _downloadProgress = 0.0;
+                          });
+
+                          final result = await UpdateService.downloadAndInstallApk(
+                            downloadUrl,
+                            'update_v$latestVersion.apk',
+                            (progress) {
+                              if (mounted) {
+                                _downloadProgress = progress;
+                                setDialogState(() {});
+                              }
+                            },
+                          );
+
+                          if (!mounted) return;
+
+                          setState(() {
+                            _isDownloadingUpdate = false;
+                            _downloadProgress = 0.0;
+                          });
+
+                          if (ctx.mounted) {
+                            Navigator.pop(ctx);
+                          }
+
+                          if (!result.success) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  result.error ?? 'Gagal mengunduh pembaruan.',
+                                ),
+                                backgroundColor: AppConstants.brandRed,
+                              ),
+                            );
+                          }
+                        },
+                  child: _isDownloadingUpdate
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Download & Instal'),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -800,45 +951,85 @@ final response = await http
                 ],
 
                 // Section Informasi Aplikasi
-                const Padding(
-                  padding: EdgeInsets.only(left: 4, bottom: 8),
-                  child: Text(
-                    'INFORMASI APLIKASI',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.4,
-                      color: AppConstants.textSecondary,
+               // Section Informasi Aplikasi
+const Padding(
+  padding: EdgeInsets.only(left: 4, bottom: 8),
+  child: Text(
+    'INFORMASI APLIKASI',
+    style: TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.4,
+      color: AppConstants.textSecondary,
+    ),
+  ),
+),
+ListenableBuilder(
+  listenable: _branding,
+  builder: (context, _) {
+    return Container(
+      decoration: AppStyle.card(),
+      child: Column(
+        children: [
+          _buildInfoRow('Aplikasi / Perusahaan', _branding.appName),
+          const Divider(height: 1, indent: 16),
+          if (_branding.officeAddress.isNotEmpty) ...[
+            _buildInfoRow('Alamat Kantor', _branding.officeAddress),
+            const Divider(height: 1, indent: 16),
+          ],
+FutureBuilder<String>(
+            future: _versionFuture,
+            builder: (context, snapshot) {
+              return _buildInfoRow('Versi Aplikasi', snapshot.data ?? '...');
+            },
+          ),
+          const Divider(height: 1, indent: 16),
+          _buildInfoRow('Sinkronisasi', 'Auto-Refresh Aktif'),
+          const Divider(height: 1, indent: 16),
+          
+          // <-- DITAMBAHKAN: Tombol Cek Pembaruan Aplikasi
+          InkWell(
+            onTap: _isCheckingUpdate ? null : _checkAndUpdate,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.system_update_alt_rounded,
+                    size: 18,
+                    color: AppConstants.brandNavy,
+                  ),
+                  const SizedBox(width: 16),
+                  const Expanded(
+                    child: Text(
+                      'Cek Pembaruan Aplikasi',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: AppConstants.textPrimary,
+                      ),
                     ),
                   ),
-                ),
-ListenableBuilder(
-                  listenable: _branding,
-                  builder: (context, _) {
-                    return Container(
-                      decoration: AppStyle.card(),
-                      child: Column(
-                        children: [
-                          _buildInfoRow(
-                            'Aplikasi / Perusahaan',
-                            _branding.appName,
-                          ),
-                          const Divider(height: 1, indent: 16),
-                          if (_branding.officeAddress.isNotEmpty) ...[
-                            _buildInfoRow(
-                              'Alamat Kantor',
-                              _branding.officeAddress,
-                            ),
-                            const Divider(height: 1, indent: 16),
-                          ],
-                          _buildInfoRow('Versi Aplikasi', '1.0.0'),
-                          const Divider(height: 1, indent: 16),
-                          _buildInfoRow('Sinkronisasi', 'Auto-Refresh Aktif'),
-                        ],
-                      ),
-                    );
-                  },
-                ),
+                  if (_isCheckingUpdate)
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  else
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: AppConstants.textTertiary,
+                    ),
+                ],
+              ),
+            ),
+          ),
+          ],
+        ),
+      );
+    },
+  ),
               ],
             ),
           ),

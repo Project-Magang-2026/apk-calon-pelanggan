@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../utils/constants.dart';
+import 'package:flutter/foundation.dart';
+
 
 enum PaymentStatus {
   belumBayar,
@@ -207,10 +209,18 @@ return CustomerModel(
       latitude: (map['latitude'] as num?)?.toDouble() ?? 0.0,
       longitude: (map['longitude'] as num?)?.toDouble() ?? 0.0,
       createdAt: _parseDateTime(map['createdAt']) ?? DateTime.now(),
-      status: CustomerStatus.values.firstWhere(
-        (s) => s.name == map['status'],
-        orElse: () => CustomerStatus.menungguJadwal,
-      ),
+      status: CustomerStatusExtension.fromBackendString(
+            (map['status'] ?? '').toString(),
+          ) ??
+          (() {
+            // Status tidak dikenali — log warning agar developer tahu
+            // harus menambahkan enum baru di CustomerStatus
+            debugPrint(
+              '[CustomerModel] Status tidak dikenali dari backend: "${map['status']}", fallback ke menungguJadwal. '
+              'Tambahkan enum baru di CustomerStatus & CustomerStatusExtension.aliases jika ini status resmi.',
+            );
+            return CustomerStatus.menungguJadwal;
+          })(),
       nearestOdpCode: map['nearestOdpCode'] as String? ?? 'ODP-MANUAL-CHECK',
       distanceToOdpMeter: (map['distanceToOdpMeter'] as num?)?.toDouble() ?? 0.0,
       isPackageVerified: map['isPackageVerified'] as bool? ?? false,
@@ -270,29 +280,15 @@ return CustomerModel(
     }
 
     CustomerStatus parseStatus(String? raw) {
-      final s = (raw ?? '').trim().toLowerCase();
-      switch (s) {
-        case 'dijadwalkan':
-        case 'scheduled':
-          return CustomerStatus.dijadwalkan;
-        case 'progresinstalasi':
-        case 'progres_instalasi':
-        case 'in_progress':
-          return CustomerStatus.progresInstalasi;
-        case 'menungguverifikasi':
-        case 'menunggu_verifikasi':
-        case 'verification':
-          return CustomerStatus.menungguVerifikasi;
-        case 'selesai':
-        case 'completed':
-        case 'done':
-          return CustomerStatus.selesai;
-        case 'menunggujadwal':
-        case 'menunggu_jadwal':
-        case 'pending':
-        default:
-          return CustomerStatus.menungguJadwal;
-      }
+      final parsed = CustomerStatusExtension.fromBackendString(raw);
+      if (parsed != null) return parsed;
+      // Status tidak dikenali — log warning agar developer tahu
+      // harus menambahkan enum baru di CustomerStatus
+      debugPrint(
+        '[CustomerModel.fromJson] Status tidak dikenali dari backend: "$raw", fallback ke menungguJadwal. '
+        'Tambahkan alias di CustomerStatusExtension.aliases jika ini status resmi.',
+      );
+      return CustomerStatus.menungguJadwal;
     }
 
     PaymentStatus parsePayment(String? raw) {

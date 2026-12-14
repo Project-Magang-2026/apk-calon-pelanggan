@@ -194,18 +194,29 @@ class CustomerRepository extends ChangeNotifier {
     );
   }
 
-  Future<void> fetchAllCustomers() async {
-    _activeTechnicianName = null;
-    _isLoading = true;
-    notifyListeners();
+  // Timestamp terakhir sync notifikasi untuk throttle (maksimal 1x/menit)
+DateTime? _lastNotifSyncTime;
+static const Duration _notifSyncThrottle = Duration(minutes: 1);
 
-    try {
-      final remoteCustomers = await ApiService.fetchAllCustomers();
-      _customers
-        ..clear()
-        ..addAll(remoteCustomers);
-      _lastError = null;
-      debugPrint('[CustomerRepository] Loaded ${_customers.length} customers');
+Future<void> fetchAllCustomers() async {
+  _activeTechnicianName = null;
+  _isLoading = true;
+  notifyListeners();
+  try {
+    final remoteCustomers = await ApiService.fetchAllCustomers();
+    _customers
+      ..clear()
+      ..addAll(remoteCustomers);
+    _lastError = null;
+    debugPrint('[CustomerRepository] Loaded ${_customers.length} customers');
+    
+    // Throttle sync notifikasi: hanya sync jika sudah lewat 1 menit
+    // atau jika ini adalah fetch pertama kali
+    final now = DateTime.now();
+    final shouldSync = _lastNotifSyncTime == null ||
+        now.difference(_lastNotifSyncTime!) >= _notifSyncThrottle;
+    
+    if (shouldSync) {
       final currentRole = AuthService().currentUser?.role;
       if (currentRole == UserRole.admin || currentRole == UserRole.leader) {
         await NotificationCenterService().syncFromCustomers(
@@ -222,14 +233,18 @@ class CustomerRepository extends ChangeNotifier {
           customers: _customers,
         );
       }
-    } catch (e) {
-      _lastError = e.toString().replaceFirst('Exception: ', '');
-      debugPrint('[CustomerRepository] Gagal fetch dari API: $e');
-    } finally {
-      _isLoading = false;
-      notifyListeners();
+      _lastNotifSyncTime = now;
+    } else {
+      debugPrint('[CustomerRepository] Skip notif sync (throttled, last sync: ${_lastNotifSyncTime})');
     }
+  } catch (e) {
+    _lastError = e.toString().replaceFirst('Exception: ', '');
+    debugPrint('[CustomerRepository] Gagal fetch dari API: $e');
+  } finally {
+    _isLoading = false;
+    notifyListeners();
   }
+}
 
   List<String> _technicianIdentities(String technicianName) {
     final identities = <String>[];
@@ -275,28 +290,36 @@ class CustomerRepository extends ChangeNotifier {
       // 2. Jika endpoint /api/admin/customers tidak bisa diakses role teknisi,
       // gunakan endpoint khusus /api/technician/jobs/:name (coba semua alias
       // identitas akun: fullName, teamName, username).
-      if (!loadedFromAll) {
-        final mergedById = <String, CustomerModel>{};
-        Object? lastTechErr;
-        bool anySuccess = false;
-
-        for (final identity in identities) {
-          try {
-            final fetched = await ApiService.fetchJobsForTechnician(identity);
-            anySuccess = true;
-            for (final job in fetched) {
-              mergedById[job.id] = job;
-            }
-          } catch (e) {
-            lastTechErr = e;
+    // 2. Jika endpoint /api/admin/customers tidak bisa diakses role teknisi,
+    // gunakan endpoint khusus /api/technician/jobs/:name (coba semua alias
+    // identitas akun: fullName, teamName, username).
+    if (!loadedFromAll) {
+      final mergedById = <String, CustomerModel>{};
+      Object? lastTechErr;
+      bool anySuccess = false;
+      for (final identity in identities) {
+        try {
+          final fetched = await ApiService.fetchJobsForTechnician(identity);
+          anySuccess = true;
+          for (final job in fetched) {
+            mergedById[job.id] = job;
           }
+        } catch (e) {
+          lastTechErr = e;
         }
-
-        if (!anySuccess && lastTechErr != null) {
-          throw lastTechErr;
-        }
-        jobs = mergedById.values.toList();
       }
+      if (!anySuccess && lastTechErr != null) {
+        // Jangan throw exception ke caller. Set _lastError langsung agar
+        // TechnicianDashboardScreen bisa menampilkan pesan error dengan tombol
+        // "Coba Lagi". Throw exception akan menyebabkan flow melompat ke catch
+        // block luar yang meng-override _lastError dengan pesan generic.
+        _lastError = lastTechErr.toString().replaceFirst('Exception: ', '');
+        _customers.clear();
+        debugPrint('[CustomerRepository] Gagal fetch jobs untuk semua alias teknisi: $_lastError');
+        return;
+      }
+      jobs = mergedById.values.toList();
+    }
 
       _customers
         ..clear()

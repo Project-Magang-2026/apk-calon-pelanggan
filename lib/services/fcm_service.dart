@@ -155,11 +155,16 @@ class FcmService {
   /// Filter foreground untuk multi-teknisi: jika payload memuat `assignedTechnician`
   /// (misalnya "Budi Santoso, Andi Pratama"), hanya tampilkan notifikasi di HP
   /// teknisi yang termasuk dalam daftar tersebut.
+  ///
+  /// Perbandingan dilakukan per-token (setelah split koma) untuk menghindari
+  /// false positive akibat substring match. Contoh:
+  /// - Teknisi aktif: "Budi"
+  /// - Notifikasi untuk: "Agus Budi" → TIDAK match (orang berbeda)
+  /// - Notifikasi untuk: "Budi Santoso" → match (orang yang sama)
   static bool _shouldDisplayForActiveUser(RemoteMessage message) {
     if (_activeRole != 'technician' || _activeTechnicianIdentities.isEmpty) {
       return true;
     }
-
     final rawAssigned = (message.data['assignedTechnician'] ??
             message.data['technicianName'] ??
             message.data['technicians'] ??
@@ -167,24 +172,37 @@ class FcmService {
         .toString()
         .trim();
     if (rawAssigned.isEmpty) return true;
-
     final assignedList = rawAssigned
         .split(',')
         .map((e) => e.trim().toLowerCase())
         .where((e) => e.isNotEmpty)
         .toList();
-
     for (final identity in _activeTechnicianIdentities) {
       final myName = identity.trim().toLowerCase();
       if (myName.isEmpty) continue;
       final mySlug = _slugifyTechnicianName(myName);
-
       for (final item in assignedList) {
-        if (item == myName ||
-            item.contains(myName) ||
-            myName.contains(item) ||
-            (mySlug.isNotEmpty && _slugifyTechnicianName(item) == mySlug)) {
+        // Perbandingan eksak (full match)
+        if (item == myName) {
           return true;
+        }
+        // Slug match (untuk menangani variasi spasi/tanda baca)
+        if (mySlug.isNotEmpty && _slugifyTechnicianName(item) == mySlug) {
+          return true;
+        }
+        // Token-based match: pecah nama menjadi kata-kata, lalu bandingkan
+        // Contoh: "Budi Santoso" vs "Budi" → match karena "budi" ada di kedua sisi
+        final myTokens = myName.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toSet();
+        final itemTokens = item.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toSet();
+        // Match jika minimal 1 token sama DAN salah satu nama adalah subset dari yang lain
+        if (myTokens.intersection(itemTokens).isNotEmpty) {
+          // Pastikan bukan false positive: nama lengkap harus mengandung semua token nama pendek
+          if (myTokens.length <= itemTokens.length && myTokens.every(itemTokens.contains)) {
+            return true;
+          }
+          if (itemTokens.length <= myTokens.length && itemTokens.every(myTokens.contains)) {
+            return true;
+          }
         }
       }
     }

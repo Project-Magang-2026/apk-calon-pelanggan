@@ -54,7 +54,7 @@ class _PosterManagementScreenState extends State<PosterManagementScreen> {
     });
   }
 
-  Future<void> _pickPosterImage() async {
+Future<void> _pickPosterImage() async {
     if (_isSaving) return;
 
     try {
@@ -67,7 +67,7 @@ class _PosterManagementScreenState extends State<PosterManagementScreen> {
 
       if (image == null) return;
 
-      final fileSize = await File(image.path).length();
+      final fileSize = await image.length();
       if (fileSize > 5 * 1024 * 1024) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(

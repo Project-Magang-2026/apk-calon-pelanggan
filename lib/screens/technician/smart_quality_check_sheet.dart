@@ -829,23 +829,23 @@ label: Text(
               ),
             ),
 
-            if (_isSubmitting && _processMessage != null) ...[
-              const SizedBox(height: 10),
-              Center(
-                child: Text(
-                  _processMessage!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppConstants.textSecondary,
-                ),
+          if (_isSubmitting && _processMessage != null) ...[
+            const SizedBox(height: 10),
+            Center(
+              child: Text(
+                _processMessage!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppConstants.textSecondary,
                 ),
               ),
-            ],
+            ),
           ],
-        ),
+        ],
       ),
-      ),
-    ); // <-- kurang satu penutup untuk PopScope
-  }
+    ),
+  ),
+);
+}
 }

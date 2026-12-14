@@ -121,6 +121,7 @@ enum CustomerStatus {
   progresInstalasi,
   menungguVerifikasi,
   selesai,
+  dibatalkan,  // <-- DITAMBAHKAN: untuk pelanggan yang ditolak/dibatalkan oleh Admin
 }
 
 extension CustomerStatusExtension on CustomerStatus {
@@ -136,6 +137,8 @@ extension CustomerStatusExtension on CustomerStatus {
         return 'Verifikasi Laporan';
       case CustomerStatus.selesai:
         return 'Selesai';
+      case CustomerStatus.dibatalkan:
+        return 'Dibatalkan';
     }
   }
 
@@ -151,6 +154,8 @@ extension CustomerStatusExtension on CustomerStatus {
         return AppConstants.statusVerificationColor;
       case CustomerStatus.selesai:
         return AppConstants.statusCompletedColor;
+      case CustomerStatus.dibatalkan:
+        return AppConstants.statusDanger;
     }
   }
 
@@ -166,6 +171,8 @@ extension CustomerStatusExtension on CustomerStatus {
         return AppConstants.statusVerificationBg;
       case CustomerStatus.selesai:
         return AppConstants.statusCompletedBg;
+      case CustomerStatus.dibatalkan:
+        return AppConstants.statusDangerBg;
     }
   }
 
@@ -181,6 +188,44 @@ extension CustomerStatusExtension on CustomerStatus {
         return Icons.fact_check_rounded;
       case CustomerStatus.selesai:
         return Icons.check_circle_rounded;
+      case CustomerStatus.dibatalkan:
+        return Icons.cancel_rounded;
     }
+  }
+
+  /// Daftar alias string yang dikenali dari backend untuk status ini.
+  /// Dipakai oleh [CustomerModel.fromJson] & [CustomerModel.fromMap] untuk
+  /// parsing status yang fleksibel terhadap variasi penamaan dari backend.
+  static const Map<CustomerStatus, List<String>> aliases = {
+    CustomerStatus.menungguJadwal: [
+      'menunggujadwal', 'menunggu_jadwal', 'pending', 'waiting',
+    ],
+    CustomerStatus.dijadwalkan: [
+      'dijadwalkan', 'scheduled', 'assigned',
+    ],
+    CustomerStatus.progresInstalasi: [
+      'progresinstalasi', 'progres_instalasi', 'in_progress', 'progress',
+    ],
+    CustomerStatus.menungguVerifikasi: [
+      'menungguverifikasi', 'menunggu_verifikasi', 'verification', 'verifying',
+    ],
+    CustomerStatus.selesai: [
+      'selesai', 'completed', 'done', 'finished',
+    ],
+    CustomerStatus.dibatalkan: [
+      'dibatalkan', 'dibatalkan', 'cancelled', 'canceled', 'rejected', 'ditolak',
+    ],
+  };
+
+  /// Cari enum dari string status backend (case-insensitive).
+  /// Return null jika tidak dikenali agar caller bisa log & fallback dengan sadar.
+  static CustomerStatus? fromBackendString(String? raw) {
+    if (raw == null) return null;
+    final normalized = raw.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    for (final entry in aliases.entries) {
+      if (entry.value.contains(normalized)) return entry.key;
+      if (entry.key.name == normalized) return entry.key;
+    }
+    return null;
   }
 }

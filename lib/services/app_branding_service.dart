@@ -204,24 +204,35 @@ StreamSubscription? _subscription;
   }
 
   /// Kompresi & resize logo (maks 384px) agar selalu ringan dan aman di bawah batas 1 MB Firestore.
+  /// Kompresi & resize logo (maks 384px) agar selalu ringan dan aman di bawah batas 1 MB Firestore.
+  /// Mengembalikan `null` jika input kosong atau tidak bisa di-decode, agar caller
+  /// tidak melakukan base64Encode terhadap bytes kosong (yang boros CPU & memori).
   static Uint8List? optimizeLogoBytes(Uint8List rawBytes) {
+    // Guard: tolak input kosong agar tidak terjadi base64Encode("")
+    // yang akan tersimpan sebagai logoBase64: "" di Firestore
+    if (rawBytes.isEmpty) {
+      debugPrint('[AppBrandingService] optimizeLogoBytes: input kosong, return null');
+      return null;
+    }
     try {
       final decoded = img.decodeImage(rawBytes);
-      if (decoded == null) return rawBytes;
-
+      if (decoded == null) {
+        debugPrint('[AppBrandingService] optimizeLogoBytes: decode gagal, return null');
+        return null;
+      }
       final resized = decoded.width > 384
           ? img.copyResize(decoded, width: 384)
           : decoded;
-
       final pngBytes = Uint8List.fromList(img.encodePng(resized, level: 6));
       if (pngBytes.lengthInBytes <= 450 * 1024) {
         return pngBytes;
       }
-
       // Fallback ke JPEG kualitas 85 jika PNG masih terlalu besar (> 450 KB)
       return Uint8List.fromList(img.encodeJpg(resized, quality: 85));
     } catch (_) {
-      return rawBytes;
+      // Decode/encode gagal total, return null agar caller tidak encode bytes rusak
+      debugPrint('[AppBrandingService] optimizeLogoBytes: exception, return null');
+      return null;
     }
   }
 

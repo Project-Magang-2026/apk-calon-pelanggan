@@ -5,6 +5,7 @@ import '../../models/user_model.dart';
 import '../../services/app_branding_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/customer_repository.dart';
+import '../../services/update_service.dart';
 import '../../utils/constants.dart';
 import '../auth/change_password_dialog.dart';
 import '../auth/login_screen.dart';
@@ -56,7 +57,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   final TextEditingController _homeSearchController = TextEditingController();
   final ScrollController _chipScrollController = ScrollController();
 
-  late final PageController _pageController;
+late final PageController _pageController;
+  late final Future<String> _versionFuture;
   final List<_AdminCustomerFilter> _filterTabs = _AdminCustomerFilter.values;
 
   int _bottomNavIndex = 0;
@@ -68,6 +70,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   void initState() {
     super.initState();
     _pageController = PageController();
+    _versionFuture = UpdateService.getCurrentVersion();
     _repository.fetchCustomers();
     _repository.fetchPackages();
     _repository.startAutoRefresh();
@@ -195,7 +198,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  void _showAboutAppDialog() {
+void _showAboutAppDialog() {
     final branding = AppBrandingService();
     showDialog<void>(
       context: context,
@@ -230,13 +233,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ),
             ),
             const SizedBox(height: 4),
-            const Text(
-              'Sistem Operasional & Monitoring Instalasi FTTH\nVersi 1.0.0',
-              style: TextStyle(
-                fontSize: 12.5,
-                color: AppConstants.textSecondary,
-                height: 1.4,
-              ),
+            FutureBuilder<String>(
+              future: _versionFuture,
+              builder: (context, snapshot) {
+                final version = snapshot.data ?? '...';
+                return Text(
+                  'Sistem Operasional & Monitoring Instalasi FTTH\nVersi $version',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppConstants.textSecondary,
+                    height: 1.4,
+                  ),
+                );
+              },
             ),
             if (branding.officeAddress.isNotEmpty) ...[
               const SizedBox(height: 10),
@@ -462,8 +471,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     ).whenComplete(searchCtrl.dispose);
   }
 
-  Future<void> _contactCustomer(CustomerModel customer) async {
+Future<void> _contactCustomer(CustomerModel customer) async {
     String digits = customer.phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nomor telepon pelanggan tidak valid.')),
+        );
+      }
+      return;
+    }
     if (digits.startsWith('0')) {
       digits = '62${digits.substring(1)}';
     }
@@ -1671,7 +1688,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     return days[(weekday - 1).clamp(0, 6)];
   }
 
-  Widget _buildAdminDrawer() {
+ Widget _buildAdminDrawer() {
     final user = _authService.currentUser;
     final displayName =
         (user?.fullName.trim().isNotEmpty ?? false) ? user!.fullName : 'Admin';
@@ -1917,16 +1934,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ),
                 ListenableBuilder(
                   listenable: AppBrandingService(),
-                  builder: (context, _) => _buildDrawerItem(
-                    icon: Icons.info_outline_rounded,
-                    iconBg: const Color(0xFFF3F4F6),
-                    iconColor: const Color(0xFF374151),
-                    title: 'Tentang ${AppBrandingService().appName}',
-                    subtitle: '${AppConstants.companyName} • v1.0.0',
-                    showChevron: true,
-                    onTap: () {
-                      Navigator.pop(context);
-                      _showAboutAppDialog();
+                  builder: (context, _) => FutureBuilder<String>(
+                    future: _versionFuture,
+                    builder: (context, snapshot) {
+                      final version = snapshot.data ?? '...';
+                      return _buildDrawerItem(
+                        icon: Icons.info_outline_rounded,
+                        iconBg: const Color(0xFFF3F4F6),
+                        iconColor: const Color(0xFF374151),
+                        title: 'Tentang ${AppBrandingService().appName}',
+                        subtitle: '${AppConstants.companyName} • v$version',
+                        showChevron: true,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _showAboutAppDialog();
+                        },
+                      );
                     },
                   ),
                 ),
