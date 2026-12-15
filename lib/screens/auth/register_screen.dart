@@ -475,7 +475,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   size: 19,
                                 ),
                           label: Text(
-                            _isSubmitting ? 'Mendaftarkan...' : 'Daftarkan User',
+                            _isSubmitting
+                                ? 'Mendaftarkan...'
+                                : 'Daftarkan User',
                           ),
                         ),
                       ),

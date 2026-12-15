@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:bcrypt/bcrypt.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -15,6 +14,7 @@ class AuthService extends ChangeNotifier {
 
   static const String _usersCollection = 'app_users';
   static const String _backendUsersCollection = 'users';
+
   static String? lastTechnicianFetchError;
 
   UserModel? _currentUser;
@@ -39,43 +39,18 @@ class AuthService extends ChangeNotifier {
 
   String _normalizeUsername(String username) => username.trim().toLowerCase();
 
-  /// Hash password menggunakan bcrypt (standar industri, konsisten dengan backend Go Fiber).
-  /// Salt otomatis digenerate oleh bcrypt sehingga password yang sama menghasilkan hash berbeda.
   String _hashPassword(String username, String password) {
-    // Gunakan bcrypt dengan cost factor 10 (default, cukup aman untuk mobile app)
-    // Format: $2a$10$<22 char salt><31 char hash>
-    return BCrypt.hashpw(password.trim(), BCrypt.gensalt(logRounds: 10));
-  }
-
-  /// Verifikasi password terhadap hash yang tersimpan.
-  /// Mendukung backward compatibility dengan hash lama (format v1_...) untuk user legacy.
-  bool _verifyPassword(String password, String storedHash) {
-    if (storedHash.isEmpty) return false;
-    
-    // Cek apakah hash lama (format v1_<hex16>)
-    if (storedHash.startsWith('v1_') && storedHash.length == 19) {
-      // Hash lama: gunakan obfuscation FNV-1a untuk backward compatibility
-      final normalized = '${storedHash.substring(3, 11)}::$password::mmd_v1';
-      final bytes = utf8.encode(normalized);
-      int h1 = 0x811c9dc5;
-      int h2 = 0x1000193;
-      for (final b in bytes) {
-        h1 ^= b;
-        h1 = (h1 * 0x01000193) & 0xFFFFFFFF;
-        h2 ^= (b + 31);
-        h2 = (h2 * 0x85ebca6b) & 0xFFFFFFFF;
-      }
-      final legacyHash = 'v1_${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}';
-      return legacyHash == storedHash;
+    final normalized = '${_normalizeUsername(username)}::$password::mmd_v1';
+    final bytes = utf8.encode(normalized);
+    int h1 = 0x811c9dc5;
+    int h2 = 0x1000193;
+    for (final b in bytes) {
+      h1 ^= b;
+      h1 = (h1 * 0x01000193) & 0xFFFFFFFF;
+      h2 ^= (b + 31);
+      h2 = (h2 * 0x85ebca6b) & 0xFFFFFFFF;
     }
-    
-    // Hash baru: gunakan bcrypt verification
-    try {
-      return BCrypt.checkpw(password.trim(), storedHash);
-    } catch (e) {
-      debugPrint('[AuthService] Password verification error: $e');
-      return false;
-    }
+    return 'v1_${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}';
   }
 
   /// Registrasi akun baru (khusus Admin).
@@ -95,7 +70,8 @@ class AuthService extends ChangeNotifier {
     if (_currentUser == null || !_currentUser!.isAdmin) {
       return (
         success: false,
-        error: 'Akses ditolak. Pendaftaran akun user hanya boleh dilakukan oleh Admin.',
+        error:
+            'Akses ditolak. Pendaftaran akun user hanya boleh dilakukan oleh Admin.',
       );
     }
 
@@ -282,29 +258,35 @@ class AuthService extends ChangeNotifier {
       }
 
       // Subscribe ke FCM topic (gunakan fullName & username, abaikan teamName lama)
-await FcmService.subscribeToRole(
-  user.role.name,
-  technicianIdentity,
-  extraTechnicianAliases: role == UserRole.technician
-      ? [fullName, usernameFromServer]
-      : const [],
-);
+      await FcmService.subscribeToRole(
+        user.role.name,
+        technicianIdentity,
+        extraTechnicianAliases: role == UserRole.technician
+            ? [fullName, usernameFromServer]
+            : const [],
+      );
 
-notifyListeners();
-return user;
+      // Tunggu sebentar agar FCM topic subscription benar-benar aktif di server.
+      // FCM butuh waktu beberapa detik untuk mempropagasi subscription.
+      // Tanpa delay ini, notifikasi yang dikirim segera setelah login bisa terlewat.
+      await Future.delayed(const Duration(seconds: 2));
+
+      notifyListeners();
+      return user;
     }
 
-    // 2. Fallback ke Firestore app_users (untuk user lama)
     // 2. Fallback ke Firestore app_users (untuk user lama)
     try {
       final snap = await FirebaseFirestore.instance
           .collection(_usersCollection)
           .doc(cleanUsername)
           .get();
+
       if (snap.exists && snap.data() != null) {
         final data = snap.data()!;
         final storedHash = (data['passwordHash'] ?? '').toString();
-        if (!_verifyPassword(cleanPassword, storedHash)) {
+        final inputHash = _hashPassword(cleanUsername, cleanPassword);
+        if (storedHash != inputHash) {
           _lastError = 'ID Pengguna atau kata sandi tidak sesuai.';
           return null;
         }
@@ -431,7 +413,7 @@ return user;
       final snap = await docRef.get();
       if (snap.exists && snap.data() != null) {
         final storedHash = (snap.data()!['passwordHash'] ?? '').toString();
-        if (!_verifyPassword(cleanCurrent, storedHash)) {
+        if (storedHash != _hashPassword(cleanUsername, cleanCurrent)) {
           return (success: false, error: 'Kata sandi lama tidak sesuai.');
         }
         await docRef.set({
