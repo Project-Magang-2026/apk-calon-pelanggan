@@ -257,8 +257,10 @@ Future<void> _checkAndUpdate() async {
 
       if (!updateData.hasUpdate) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Aplikasi Anda sudah menggunakan versi terbaru.'),
+          SnackBar(
+            content: Text(
+              'Aplikasi Anda sudah menggunakan versi terbaru (v${updateData.currentVersion}).',
+            ),
             backgroundColor: AppConstants.statusSuccess,
           ),
         );
@@ -334,7 +336,7 @@ Future<void> _checkAndUpdate() async {
                             downloadUrl,
                             'update_v$latestVersion.apk',
                             (progress) {
-                              if (mounted) {
+                              if (mounted && dialogContext.mounted) {
                                 _downloadProgress = progress;
                                 setDialogState(() {});
                               }

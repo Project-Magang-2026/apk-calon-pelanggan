@@ -15,8 +15,9 @@ class UpdateService {
 
   static String? _cachedVersion;
 
- static Dio _createDio({
+  static Dio _createDio({
     Duration receiveTimeout = const Duration(seconds: 20),
+    String acceptHeader = 'application/vnd.github.v3+json',
   }) {
     final dio = Dio(
       BaseOptions(
@@ -25,7 +26,7 @@ class UpdateService {
         sendTimeout: const Duration(seconds: 20),
         validateStatus: (status) => status != null && status < 500,
         headers: {
-          'Accept': 'application/vnd.github.v3+json',
+          'Accept': acceptHeader,
           'User-Agent': 'Flutter-App-Update-Checker',
         },
       ),
@@ -43,10 +44,15 @@ class UpdateService {
           final bool isHttps = uri.scheme.toLowerCase() == 'https';
           final int port = uri.port == 0 ? (isHttps ? 443 : 80) : uri.port;
 
-          final addresses = await InternetAddress.lookup(
-            uri.host,
-            type: InternetAddressType.IPv4,
-          );
+          List<InternetAddress> addresses = const [];
+          try {
+            addresses = await InternetAddress.lookup(
+              uri.host,
+              type: InternetAddressType.IPv4,
+            );
+          } catch (_) {
+            addresses = const [];
+          }
           final Object target =
               addresses.isNotEmpty ? addresses.first : uri.host;
 
@@ -93,9 +99,23 @@ class UpdateService {
 
       if (response.statusCode == 200) {
         final data = response.data;
-        final tagName = (data['tag_name'] ?? '').toString().replaceAll(RegExp(r'^v|V'), '').trim();
+        if (data is! Map) {
+          return (
+            hasUpdate: false,
+            latestVersion: currentVersion,
+            currentVersion: currentVersion,
+            downloadUrl: '',
+            error: 'Format respons GitHub Release tidak valid.',
+          );
+        }
 
-        if (tagName.isEmpty) {
+        final rawTag = (data['tag_name'] ?? '').toString();
+        final rawReleaseName = (data['name'] ?? '').toString();
+        final latestVersion = normalizeVersion(rawTag).isNotEmpty
+            ? normalizeVersion(rawTag)
+            : normalizeVersion(rawReleaseName);
+
+        if (latestVersion.isEmpty) {
           return (
             hasUpdate: false,
             latestVersion: currentVersion,
@@ -107,26 +127,38 @@ class UpdateService {
 
         final assets = data['assets'] as List? ?? [];
         final apkAsset = assets.firstWhere(
-          (a) => a['name'].toString().toLowerCase().endsWith('.apk'),
+          (a) =>
+              a is Map &&
+              (a['name'] ?? '').toString().toLowerCase().endsWith('.apk'),
           orElse: () => null,
         );
 
         if (apkAsset == null) {
           return (
             hasUpdate: false,
-            latestVersion: tagName,
+            latestVersion: latestVersion,
             currentVersion: currentVersion,
             downloadUrl: '',
             error: 'File .apk tidak ditemukan di GitHub Release.',
           );
         }
 
-        final downloadUrl = apkAsset['browser_download_url'].toString();
-        final hasUpdate = _compareVersions(currentVersion, tagName) < 0;
+        final downloadUrl = (apkAsset['browser_download_url'] ?? '').toString();
+        if (downloadUrl.isEmpty) {
+          return (
+            hasUpdate: false,
+            latestVersion: latestVersion,
+            currentVersion: currentVersion,
+            downloadUrl: '',
+            error: 'URL unduhan file .apk tidak ditemukan di GitHub Release.',
+          );
+        }
+
+        final hasUpdate = compareVersions(currentVersion, latestVersion) < 0;
 
         return (
           hasUpdate: hasUpdate,
-          latestVersion: tagName,
+          latestVersion: latestVersion,
           currentVersion: currentVersion,
           downloadUrl: downloadUrl,
           error: null,
@@ -210,16 +242,26 @@ class UpdateService {
       final savePath = '${directory.path}/$fileName';
 
       // 3. Download file menggunakan Dio (IPv4 & timeout unduhan 5 menit)
-      final dio = _createDio(receiveTimeout: const Duration(minutes: 5));
-      await dio.download(
+      final dio = _createDio(
+        receiveTimeout: const Duration(minutes: 5),
+        acceptHeader: '*/*',
+      );
+      final response = await dio.download(
         downloadUrl,
         savePath,
         onReceiveProgress: (received, total) {
-          if (total != -1) {
-            onProgress(received / total);
+          if (total > 0) {
+            onProgress((received / total).clamp(0.0, 1.0));
           }
         },
       );
+
+      if (response.statusCode != 200) {
+        return (
+          success: false,
+          error: 'Gagal mengunduh file APK (HTTP ${response.statusCode}).',
+        );
+      }
 
       // 4. Buka file untuk memicu installer Android
       final result = await OpenFilex.open(
@@ -238,20 +280,56 @@ class UpdateService {
     }
   }
 
-  /// Membandingkan dua string versi (contoh: "1.0.0" vs "1.0.1").
+  /// Menormalkan format tag/versi seperti "v.1.1.0", "V1.0.2", "Version 1.2.0",
+  /// atau "1.0.0+1" menjadi string angka versi bersih (misalnya "1.1.0" atau "1.0.0+1").
+  static String normalizeVersion(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final match = RegExp(r'(\d+(?:\.\d+)*)(?:\+(\d+))?').firstMatch(trimmed);
+    if (match == null) return '';
+    final core = match.group(1)!;
+    final build = match.group(2);
+    return build != null ? '$core+$build' : core;
+  }
+
+  /// Membandingkan dua string versi (contoh: "1.0.0" vs "v.1.1.0").
   /// Return: -1 jika v1 < v2, 0 jika sama, 1 jika v1 > v2
-  static int _compareVersions(String v1, String v2) {
-    final v1Parts = v1.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    final v2Parts = v2.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    final maxLength = v1Parts.length > v2Parts.length ? v1Parts.length : v2Parts.length;
+  static int compareVersions(String v1, String v2) {
+    final norm1 = normalizeVersion(v1);
+    final norm2 = normalizeVersion(v2);
+
+    final split1 = norm1.split('+');
+    final split2 = norm2.split('+');
+
+    final v1Parts = split1[0]
+        .split('.')
+        .where((e) => e.isNotEmpty)
+        .map((e) => int.tryParse(e) ?? 0)
+        .toList();
+    final v2Parts = split2[0]
+        .split('.')
+        .where((e) => e.isNotEmpty)
+        .map((e) => int.tryParse(e) ?? 0)
+        .toList();
+
+    final maxLength =
+        v1Parts.length > v2Parts.length ? v1Parts.length : v2Parts.length;
 
     for (int i = 0; i < maxLength; i++) {
       final p1 = i < v1Parts.length ? v1Parts[i] : 0;
       final p2 = i < v2Parts.length ? v2Parts[i] : 0;
-      
+
       if (p2 > p1) return -1; // v2 lebih baru
-      if (p2 < p1) return 1;  // v1 lebih baru
+      if (p2 < p1) return 1; // v1 lebih baru
     }
+
+    if (split1.length > 1 && split2.length > 1) {
+      final b1 = int.tryParse(split1[1]) ?? 0;
+      final b2 = int.tryParse(split2[1]) ?? 0;
+      if (b2 > b1) return -1;
+      if (b2 < b1) return 1;
+    }
+
     return 0; // Versi sama
   }
 }
